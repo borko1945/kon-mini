@@ -511,6 +511,11 @@ def _toml_format_value(value: Any) -> str:
         return _toml_escape_string(value)
     if isinstance(value, list):
         return "[" + ", ".join(_toml_format_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        items = []
+        for k, v in value.items():
+            items.append(f"{_toml_escape_string(k)} = {_toml_format_value(v)}")
+        return "{" + ", ".join(items) + "}"
     raise TypeError(
         f"Unsupported config value type for TOML serialization: {type(value).__name__}"
     )
