@@ -42,7 +42,7 @@ def _model(model_id: str, base_url: str, max_tokens: int = 393216) -> Model:
 
 @pytest.fixture(autouse=True)
 def _no_config_persist(monkeypatch):
-    monkeypatch.setattr("kon.runtime.set_last_used_model", lambda model_id: None)
+    monkeypatch.setattr("kon.runtime.set_last_used_model", lambda model_id, base_url=None: None)
 
 
 def _runtime_with_provider(provider: BaseProvider) -> ConversationRuntime:
@@ -448,7 +448,8 @@ def test_initialize_persists_chosen_model(tmp_path, monkeypatch):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
     persisted = []
     monkeypatch.setattr(
-        "kon.runtime.set_last_used_model", lambda model_id: persisted.append(model_id)
+        "kon.runtime.set_last_used_model",
+        lambda model_id, base_url=None: persisted.append((model_id, base_url)),
     )
     monkeypatch.setattr(
         "kon.runtime.discover_models",
@@ -464,7 +465,7 @@ def test_initialize_persists_chosen_model(tmp_path, monkeypatch):
         tools=[],
     )
     assert runtime.initialize().provider_error is None
-    assert persisted == ["model-a"]
+    assert persisted == [("model-a", "https://api.example.com/v1")]
 
 
 def test_initialize_falls_back_when_config_model_not_discovered(tmp_path, monkeypatch):
@@ -506,7 +507,159 @@ def test_switch_model_persists_last_used_model(monkeypatch):
     )
     persisted = []
     monkeypatch.setattr(
-        "kon.runtime.set_last_used_model", lambda model_id: persisted.append(model_id)
+        "kon.runtime.set_last_used_model",
+        lambda model_id, base_url=None: persisted.append((model_id, base_url)),
     )
     runtime.switch_model(_model("model-b", "https://api.example.com/v1"))
-    assert persisted == ["model-b"]
+    assert persisted == [("model-b", "https://api.example.com/v1")]
+
+
+def test_initialize_rediscovers_last_used_model_from_stored_base_url(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    monkeypatch.setattr(
+        "kon.runtime.kon_config",
+        SimpleNamespace(
+            llm=SimpleNamespace(
+                last_used_model="model-b",
+                last_used_base_url="https://other.example.com/v1",
+                default_base_url="https://api.example.com/v1",
+            )
+        ),
+    )
+
+    def discover(**kwargs):
+        if kwargs["base_url"] == "https://other.example.com/v1":
+            return [_model("model-b", "https://other.example.com/v1")]
+        return [_model("model-a", "https://api.example.com/v1")]
+
+    monkeypatch.setattr("kon.runtime.discover_models", discover)
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path), model=None, api_key=None, base_url=None, thinking_level="high", tools=[]
+    )
+    assert runtime.initialize().provider_error is None
+    assert runtime.model == "model-b"
+    assert runtime.provider.config.base_url == "https://other.example.com/v1"
+
+
+def test_initialize_persists_model_when_provider_creation_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    persisted = []
+    monkeypatch.setattr(
+        "kon.runtime.set_last_used_model",
+        lambda model_id, base_url=None: persisted.append((model_id, base_url)),
+    )
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [_model("model-a", "https://api.example.com/v1")],
+    )
+
+    def failing_provider(config):
+        raise ValueError("No API key found")
+
+    monkeypatch.setattr("kon.runtime.create_provider", failing_provider)
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize().provider_error == "No API key found"
+    assert runtime.model == "model-a"
+    assert persisted == [("model-a", "https://api.example.com/v1")]
+
+
+def test_initialize_continue_recent_in_new_directory_uses_global_last_used(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    monkeypatch.setattr(
+        "kon.runtime.kon_config",
+        SimpleNamespace(llm=SimpleNamespace(last_used_model="model-b", default_base_url="")),
+    )
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [
+            _model("model-a", "https://api.example.com/v1"),
+            _model("model-b", "https://api.example.com/v1"),
+        ],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize(continue_recent=True).provider_error is None
+    assert runtime.model == "model-b"
+
+
+def test_initialize_fallback_does_not_overwrite_global_last_used(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    persisted = []
+    monkeypatch.setattr(
+        "kon.runtime.set_last_used_model",
+        lambda model_id, base_url=None: persisted.append((model_id, base_url)),
+    )
+    monkeypatch.setattr(
+        "kon.runtime.kon_config",
+        SimpleNamespace(
+            llm=SimpleNamespace(
+                last_used_model="model-z",
+                last_used_base_url="https://other.example.com/v1",
+                default_base_url="",
+            )
+        ),
+    )
+
+    def discover(**kwargs):
+        # Stored endpoint is unreachable / no longer lists the model.
+        if kwargs["base_url"] == "https://other.example.com/v1":
+            return []
+        return [_model("model-a", "https://api.example.com/v1")]
+
+    monkeypatch.setattr("kon.runtime.discover_models", discover)
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize().provider_error is None
+    # Falls back to the first discovered model for this run...
+    assert runtime.model == "model-a"
+    # ...but does not clobber the stored global last-used model.
+    assert persisted == []
+
+
+def test_initialize_explicit_model_beats_resumed_session_model(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    saved = Session.create(
+        "/test/project", model_id="model-b", thinking_level="high", system_prompt="prompt"
+    )
+    saved.append_model_change("model-b", "https://api.example.com/v1")
+    saved.ensure_persisted()
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [
+            _model("model-a", "https://api.example.com/v1"),
+            _model("model-b", "https://api.example.com/v1"),
+        ],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model="model-a",
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize(resume_session=saved.id).provider_error is None
+    assert runtime.model == "model-a"
