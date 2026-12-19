@@ -1,4 +1,6 @@
 from types import SimpleNamespace
+
+import pytest
 from typing import Any, cast
 
 from kon import config as kon_config
@@ -36,6 +38,11 @@ def _model(model_id: str, base_url: str, max_tokens: int = 393216) -> Model:
         supports_thinking=True,
         context_window=1048576,
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_config_persist(monkeypatch):
+    monkeypatch.setattr("kon.runtime.set_last_used_model", lambda model_id: None)
 
 
 def _runtime_with_provider(provider: BaseProvider) -> ConversationRuntime:
@@ -402,3 +409,104 @@ def test_context_window_for_returns_discovered_window():
     runtime._discovered = {discovered.id: discovered}
     assert runtime.context_window_for(discovered.id) == 1048576
     assert runtime.context_window_for("unknown") is None
+
+
+def test_initialize_prefers_config_last_used_model(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    saved = Session.create(
+        "/test/project", model_id="model-b", thinking_level="high", system_prompt="prompt"
+    )
+    saved.append_model_change("model-b", "https://api.example.com/v1")
+    saved.ensure_persisted()
+    monkeypatch.setattr(
+        "kon.runtime.kon_config",
+        SimpleNamespace(llm=SimpleNamespace(last_used_model="model-a", default_base_url="")),
+    )
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [
+            _model("model-a", "https://api.example.com/v1"),
+            _model("model-b", "https://api.example.com/v1"),
+        ],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize().provider_error is None
+    assert runtime.model == "model-a"
+
+
+def test_initialize_persists_chosen_model(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    persisted = []
+    monkeypatch.setattr(
+        "kon.runtime.set_last_used_model", lambda model_id: persisted.append(model_id)
+    )
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [_model("model-a", "https://api.example.com/v1")],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model="model-a",
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize().provider_error is None
+    assert persisted == ["model-a"]
+
+
+def test_initialize_falls_back_when_config_model_not_discovered(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    saved = Session.create(
+        "/test/project", model_id="model-b", thinking_level="high", system_prompt="prompt"
+    )
+    saved.append_model_change("model-b", "https://api.example.com/v1")
+    saved.ensure_persisted()
+    monkeypatch.setattr(
+        "kon.runtime.kon_config",
+        SimpleNamespace(llm=SimpleNamespace(last_used_model="model-z", default_base_url="")),
+    )
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [
+            _model("model-a", "https://api.example.com/v1"),
+            _model("model-b", "https://api.example.com/v1"),
+        ],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    assert runtime.initialize().provider_error is None
+    assert runtime.model == "model-b"
+
+
+def test_switch_model_persists_last_used_model(monkeypatch):
+    runtime = _runtime_with_provider(
+        _FakeProvider(ProviderConfig(base_url="https://api.example.com/v1", model="model-a"))
+    )
+    persisted = []
+    monkeypatch.setattr(
+        "kon.runtime.set_last_used_model", lambda model_id: persisted.append(model_id)
+    )
+    runtime.switch_model(_model("model-b", "https://api.example.com/v1"))
+    assert persisted == ["model-b"]
