@@ -1,9 +1,7 @@
-import os
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from ipaddress import ip_address
-from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -22,8 +20,6 @@ DEFAULT_THINKING_LEVELS: list[str] = [
     "max",
     "ultra",
 ]
-LOCAL_API_KEY_PLACEHOLDER = "kon-local"
-AuthMode = Literal["auto", "required", "none"]
 
 
 def is_local_base_url(base_url: str | None) -> bool:
@@ -58,29 +54,6 @@ def make_http_client() -> httpx.AsyncClient | None:
     )
 
 
-def resolve_api_key(
-    explicit_api_key: str | None,
-    *,
-    env_vars: list[str] | tuple[str, ...] = ("OPENAI_API_KEY",),
-    base_url: str | None = None,
-    auth_mode: AuthMode = "required",
-) -> str | None:
-    if explicit_api_key:
-        return explicit_api_key
-
-    for env_var in env_vars:
-        value = os.environ.get(env_var)
-        if value:
-            return value
-
-    if auth_mode == "none":
-        return LOCAL_API_KEY_PLACEHOLDER
-    if auth_mode == "auto" and is_local_base_url(base_url):
-        return LOCAL_API_KEY_PLACEHOLDER
-
-    return None
-
-
 @dataclass
 class ProviderConfig:
     api_key: str | None = None
@@ -90,7 +63,6 @@ class ProviderConfig:
     temperature: float | None = None
     thinking_level: str = "high"
     session_id: str | None = None
-    auth_mode: AuthMode = "auto"
 
 
 class LLMStream(AsyncIterator["StreamPart"]):

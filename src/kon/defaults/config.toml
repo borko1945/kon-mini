@@ -1,14 +1,15 @@
 [meta]
-config_version = 7
+config_version = 8
 
 [llm]
-# Optional API base URL override for the endpoint serving models
-# (e.g. a local/self-hosted OpenAI-compatible server).
-# Leave empty to use $KON_BASE_URL, or the OpenAI SDK default when that is unset.
-default_base_url = ""
-# Model used for new sessions when --model is not given (must be discovered).
+# OpenAI-compatible providers, in display/discovery order.
+# Each is just a name, a base URL, and an optional API key (empty = no auth).
+# [[llm.providers]]
+# name = "local"
+# base_url = "http://localhost:1234/v1"
+# api_key = ""
+last_used_provider = ""
 last_used_model = ""
-last_used_base_url = ""
 default_thinking_level = "low"
 # Abort a tool call if it stays idle for this long during a turn.
 # Helps prevent stalled tool executions from hanging the agent loop.
@@ -16,13 +17,6 @@ tool_call_idle_timeout_seconds = 180
 # HTTP request timeout for LLM API calls (in seconds).
 # Local models (e.g. llama.cpp) may need a higher value for long compaction requests.
 request_timeout_seconds = 600
-
-[llm.auth]
-# Auth policy for OpenAI-compatible endpoints.
-# "auto" injects a placeholder key for local/self-hosted endpoints when no key is set.
-# "required" keeps strict API key requirements.
-# "none" always injects a placeholder key.
-mode = "auto" # "auto", "required", or "none"
 
 [llm.tls]
 # Skip TLS verification for LLM HTTP requests. Enables self-signed certs

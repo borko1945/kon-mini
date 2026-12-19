@@ -33,7 +33,8 @@ warning = "#123456"
     assert updated["meta"]["config_version"] == CURRENT_CONFIG_VERSION
     assert updated["ui"]["theme"] == "gruvbox-dark"
     assert "colors" not in updated["ui"]
-    assert updated["llm"]["auth"] == {"mode": "auto"}
+    assert "auth" not in updated["llm"]
+    assert "default_base_url" not in updated["llm"]
     assert "default_provider" not in updated["llm"]
     assert updated["notifications"]["volume"] == 0.5
 

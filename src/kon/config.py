@@ -18,7 +18,6 @@ from .themes import ColorsConfig, get_theme, get_theme_ids
 CONFIG_DIR_NAME: str = "kon"
 
 OnOverflowMode = Literal["continue", "pause"]
-AuthMode = Literal["auto", "required", "none"]
 PermissionMode = Literal["prompt", "auto"]
 NotificationMode = Literal["on", "off"]
 PERMISSION_MODES: tuple[PermissionMode, ...] = get_args(PermissionMode)
@@ -82,11 +81,24 @@ class SystemPromptConfig(BaseModel):
     git_context: bool = False
 
 
-class AuthConfig(BaseModel):
-    # Auth policy for OpenAI-compatible endpoints: "auto" injects a
-    # placeholder key for local/self-hosted endpoints when no key is set,
-    # "required" demands a real key, "none" always injects a placeholder.
-    mode: AuthMode = "auto"
+class Provider(BaseModel):
+    name: str
+    base_url: str
+    api_key: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, value: str) -> str:
+        if not value.strip() or "/" in value:
+            raise ValueError("provider name must be non-empty and contain no '/'")
+        return value.strip()
+
+    @field_validator("base_url")
+    @classmethod
+    def _valid_base_url(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("provider base_url must be non-empty")
+        return value.strip()
 
 
 class TLSConfig(BaseModel):
@@ -94,14 +106,13 @@ class TLSConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    default_base_url: str = ""
+    providers: list[Provider] = []
+    last_used_provider: str = ""
     last_used_model: str = ""
-    last_used_base_url: str = ""
     default_thinking_level: str
     system_prompt: SystemPromptConfig
     tool_call_idle_timeout_seconds: float = 180
     request_timeout_seconds: float = 600
-    auth: AuthConfig = AuthConfig()
     tls: TLSConfig = TLSConfig()
 
 
@@ -410,18 +421,7 @@ def _migrate_v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
         llm = {}
         migrated["llm"] = llm
 
-    # Providers were removed: selection is by model id + base URL only.
     llm.pop("default_provider", None)
-
-    auth = llm.get("auth")
-    if not isinstance(auth, dict):
-        auth = {}
-        llm["auth"] = auth
-    if "mode" not in auth and "openai_compat" in auth:
-        auth["mode"] = auth["openai_compat"]
-    auth.pop("openai_compat", None)
-    auth.pop("anthropic_compat", None)
-    auth.setdefault("mode", "auto")
 
     meta = migrated.get("meta")
     if not isinstance(meta, dict):
@@ -465,11 +465,34 @@ def _migrate_config_data(data: dict[str, Any]) -> tuple[dict[str, Any], int, int
             migrated = _migrate_v6_to_v7(migrated)
             current_version = 7
             continue
+        if current_version == 7:
+            migrated = _migrate_v7_to_v8(migrated)
+            current_version = 8
+            continue
         break
 
     migrated_version = _get_config_version(migrated)
     did_migrate = migrated != original
     return migrated, _get_config_version(original), migrated_version, did_migrate
+
+
+def _migrate_v7_to_v8(data: dict[str, Any]) -> dict[str, Any]:
+    migrated = deepcopy(data)
+    llm = migrated.get("llm")
+    if not isinstance(llm, dict):
+        llm = {}
+        migrated["llm"] = llm
+    llm.pop("default_base_url", None)
+    llm.pop("last_used_base_url", None)
+    llm.pop("auth", None)
+    llm.setdefault("providers", [])
+    llm.setdefault("last_used_provider", "")
+    meta = migrated.get("meta")
+    if not isinstance(meta, dict):
+        migrated["meta"] = {"config_version": 8}
+    else:
+        meta["config_version"] = 8
+    return migrated
 
 
 def _toml_escape_string(value: str) -> str:
@@ -652,29 +675,30 @@ def set_theme(theme: str) -> Config:
     return reload_config()
 
 
-def set_last_used_model(model_id: str, base_url: str | None = None) -> Config:
+def set_last_used_model(model_id: str, provider: str | None = None) -> Config:
     config_file = _ensure_config_file()
     data = _read_config_data(config_file)
-
     llm = data.get("llm")
     if not isinstance(llm, dict):
         llm = {}
         data["llm"] = llm
-
     llm["last_used_model"] = model_id
-    if base_url is not None:
-        llm["last_used_base_url"] = base_url
+    if provider is not None:
+        llm["last_used_provider"] = provider
     _set_config_version(data)
-
     _atomic_write_text(config_file, _serialize_config_toml(data))
     # Update the cached config in place instead of reloading: callers may
     # hold in-memory-only overrides (e.g. headless forcing permissions).
     if (cached := _config_var.get()) is not None:
         cached.llm.last_used_model = model_id
-        if base_url is not None:
-            cached.llm.last_used_base_url = base_url
+        if provider is not None:
+            cached.llm.last_used_provider = provider
         return cached
     return reload_config()
+
+
+def clear_last_used_model() -> Config:
+    return set_last_used_model("", "")
 
 
 def set_show_welcome_shortcuts(enabled: bool) -> Config:

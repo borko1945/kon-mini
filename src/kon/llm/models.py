@@ -15,9 +15,14 @@ DEFAULT_CONTEXT_WINDOW = 128_000  # Fallback when the provider reports no contex
 @dataclass
 class Model:
     id: str  # Model ID as reported by the endpoint
-    base_url: str  # API endpoint the model was discovered from
-    max_tokens: int  # Max output tokens
-    supports_images: bool  # Native vision support
-    supports_thinking: bool  # Reasoning/thinking support
+    provider: str = ""  # Configured provider name this model belongs to
+    base_url: str = ""  # API endpoint the model was discovered from
+    max_tokens: int = DEFAULT_MAX_TOKENS  # Max output tokens
+    supports_images: bool = False  # Native vision support
+    supports_thinking: bool = False  # Reasoning/thinking support
     context_window: int = DEFAULT_CONTEXT_WINDOW  # Max context (discovered, or fallback)
     vision_model: str | None = None  # Fallback vision model if no native support
+
+    @property
+    def key(self) -> str:
+        return f"{self.provider}/{self.id}" if self.provider else self.id

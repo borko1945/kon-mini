@@ -5,7 +5,6 @@ import httpx
 
 from kon import config as kon_config
 
-from .base import AuthMode, resolve_api_key
 from .models import DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, Model
 
 # A trailing segment that already pins the API version, e.g. "v1", "v4",
@@ -143,7 +142,9 @@ def _is_non_text(entry: dict[str, Any]) -> bool:
     return False
 
 
-def parse_models_payload(payload: dict[str, Any], *, base_url: str) -> list[Model]:
+def parse_models_payload(
+    payload: dict[str, Any], *, base_url: str, provider: str = ""
+) -> list[Model]:
     models: list[Model] = []
     seen: set[str] = set()
     for entry in _list(payload.get("data")):
@@ -163,6 +164,7 @@ def parse_models_payload(payload: dict[str, Any], *, base_url: str) -> list[Mode
         models.append(
             Model(
                 id=model_id,
+                provider=provider,
                 base_url=base_url,
                 # A missing or zero reported limit falls back to the default.
                 max_tokens=reported_max if reported_max else DEFAULT_MAX_TOKENS,
@@ -175,12 +177,9 @@ def parse_models_payload(payload: dict[str, Any], *, base_url: str) -> list[Mode
 
 
 def discover_models(
-    *, base_url: str, api_key: str | None, auth_mode: AuthMode, verify: bool | None = None
+    *, base_url: str, api_key: str | None, provider: str = "", verify: bool | None = None
 ) -> list[Model]:
     if not base_url:
-        return []
-    key = resolve_api_key(api_key, base_url=base_url, auth_mode=auth_mode)
-    if not key:
         return []
     if verify is None:
         verify = not kon_config.llm.tls.insecure_skip_verify
@@ -188,13 +187,14 @@ def discover_models(
     # or parse failure on every candidate degrades to no models.
     for url in _models_urls(base_url):
         try:
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
             with httpx.Client(timeout=4.0, verify=verify) as client:
-                response = client.get(url, headers={"Authorization": f"Bearer {key}"})
+                response = client.get(url, headers=headers)
                 response.raise_for_status()
                 payload = response.json()
         except Exception:
             continue
         if isinstance(payload, dict):
-            return parse_models_payload(payload, base_url=base_url)
+            return parse_models_payload(payload, base_url=base_url, provider=provider)
         return []
     return []

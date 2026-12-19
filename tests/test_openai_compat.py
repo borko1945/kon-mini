@@ -2,7 +2,7 @@ from typing import Any, cast
 
 import pytest
 
-from kon.llm.base import ProviderConfig, is_local_base_url, resolve_api_key
+from kon.llm.base import ProviderConfig, is_local_base_url
 from kon.llm.providers.openai_completions import (
     OpenAICompletionsProvider,
     _detect_compat,
@@ -219,15 +219,11 @@ async def test_openai_completions_sends_enable_thinking_for_local_gemma() -> Non
     assert kwargs["messages"][0]["content"] == "< |think|>You are helpful"
 
 
-@pytest.mark.asyncio
-async def test_openai_completions_missing_key_raises(monkeypatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="No API key found"):
-        OpenAICompletionsProvider(
-            ProviderConfig(
-                base_url="https://api.example.com/v1", model="some-model", auth_mode="required"
-            )
-        )
+def test_openai_completions_empty_key_uses_empty_string() -> None:
+    provider = OpenAICompletionsProvider(
+        ProviderConfig(base_url="https://api.example.com/v1", model="some-model", api_key=None)
+    )
+    assert provider._client.api_key == ""
 
 
 @pytest.mark.parametrize(
@@ -242,39 +238,3 @@ async def test_openai_completions_missing_key_raises(monkeypatch) -> None:
 )
 def test_is_local_base_url(base_url: str | None, expected: bool) -> None:
     assert is_local_base_url(base_url) is expected
-
-
-def test_resolve_api_key_uses_placeholder_for_local_auto(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert (
-        resolve_api_key(
-            None,
-            env_vars=("OPENAI_API_KEY",),
-            base_url="http://127.0.0.1:8080/v1",
-            auth_mode="auto",
-        )
-        == "kon-local"
-    )
-
-
-def test_resolve_api_key_requires_key_for_remote_auto(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert (
-        resolve_api_key(
-            None,
-            env_vars=("OPENAI_API_KEY",),
-            base_url="https://api.openai.com/v1",
-            auth_mode="auto",
-        )
-        is None
-    )
-
-
-def test_resolve_api_key_uses_placeholder_for_none_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert resolve_api_key(None, env_vars=("OPENAI_API_KEY",), auth_mode="none") == "kon-local"
-
-
-def test_resolve_api_key_defaults_to_openai_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "env-key")
-    assert resolve_api_key(None, base_url="https://api.example.com/v1") == "env-key"

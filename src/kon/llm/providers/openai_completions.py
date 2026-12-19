@@ -34,14 +34,7 @@ from ...core.types import (
     Usage,
     UserMessage,
 )
-from ..base import (
-    BaseProvider,
-    LLMStream,
-    ProviderConfig,
-    is_local_base_url,
-    make_http_client,
-    resolve_api_key,
-)
+from ..base import BaseProvider, LLMStream, ProviderConfig, is_local_base_url, make_http_client
 from .sanitize import sanitize_surrogates
 
 
@@ -136,16 +129,10 @@ class OpenAICompletionsProvider(BaseProvider):
     def __init__(self, config: ProviderConfig):
         super().__init__(config)
 
-        api_key = resolve_api_key(
-            config.api_key, base_url=config.base_url, auth_mode=config.auth_mode
-        )
-        if not api_key:
-            raise ValueError(
-                "No API key found. Set OPENAI_API_KEY, pass --api-key, "
-                'or configure llm.auth.mode = "auto"/"none" for local endpoints.'
-            )
+        # Empty api_key means no auth: the SDK requires a string, so
+        # pass "" and let the endpoint fail fast if it needs a key.
         self._client = AsyncOpenAI(
-            api_key=api_key,
+            api_key=config.api_key or "",
             base_url=config.base_url,
             timeout=kon_config.llm.request_timeout_seconds,
             http_client=make_http_client(),

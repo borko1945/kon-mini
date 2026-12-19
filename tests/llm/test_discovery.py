@@ -127,7 +127,7 @@ class _FakeClient:
 def _discover(monkeypatch, response, **kwargs):
     client = _FakeClient(response)
     monkeypatch.setattr("kon.llm.discovery.httpx.Client", lambda **_: client)
-    defaults = {"base_url": "http://localhost:8000/v1", "api_key": "test-key", "auth_mode": "auto"}
+    defaults = {"base_url": "http://localhost:8000/v1", "api_key": "test-key"}
     return discover_models(**{**defaults, **kwargs}), client
 
 
@@ -154,30 +154,24 @@ def test_discover_models_http_and_parse_failures_return_empty(monkeypatch):
     assert _discover(monkeypatch, _Response(payload=["not-a-dict"]))[0] == []
 
 
-def test_discover_models_remote_without_key_makes_no_request(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def test_discover_models_without_key_sends_no_auth_header(monkeypatch):
     models, client = _discover(
-        monkeypatch,
-        _Response(payload={"data": [{"id": "m1"}]}),
-        base_url="https://api.openai.com/v1",
-        api_key=None,
-        auth_mode="required",
-    )
-    assert models == []
-    assert client.requests == []
-
-
-def test_discover_models_local_auto_uses_placeholder(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    models, client = _discover(
-        monkeypatch, _Response(payload={"data": [{"id": "m1"}]}), api_key=None, auth_mode="auto"
+        monkeypatch, _Response(payload={"data": [{"id": "m1"}]}), api_key=None
     )
     assert [m.id for m in models] == ["m1"]
-    assert client.requests[0][1] == {"Authorization": "Bearer kon-local"}
+    assert client.requests[0][1] == {}
 
 
 def test_discover_models_no_base_url(monkeypatch):
-    assert discover_models(base_url="", api_key="k", auth_mode="auto") == []
+    assert discover_models(base_url="", api_key="k") == []
+
+
+def test_discover_models_tags_provider(monkeypatch):
+    models, _ = _discover(
+        monkeypatch, _Response(payload={"data": [{"id": "m1"}]}), provider="local"
+    )
+    assert models[0].provider == "local"
+    assert models[0].key == "local/m1"
 
 
 def test_non_list_input_modalities_fall_through_to_capabilities():
@@ -226,9 +220,7 @@ class _RoutingClient:
 def test_discover_models_falls_back_for_ambiguous_path(monkeypatch):
     client = _RoutingClient("https://api.example.com/paas/v1/models", {"data": [{"id": "m1"}]})
     monkeypatch.setattr("kon.llm.discovery.httpx.Client", lambda **_: client)
-    models = discover_models(
-        base_url="https://api.example.com/paas", api_key="k", auth_mode="auto"
-    )
+    models = discover_models(base_url="https://api.example.com/paas", api_key="k")
     assert [m.id for m in models] == ["m1"]
     assert client.requests == [
         "https://api.example.com/paas/models",
