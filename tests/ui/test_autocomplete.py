@@ -345,3 +345,37 @@ def test_slash_provider_does_not_trigger_inside_word():
 
     assert not provider.should_trigger(text, cursor_col)
     assert provider.get_suggestions(text, cursor_col) is None
+
+
+def test_absolute_path_suggestions_outside_cwd(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "deepseek-api").mkdir()
+    (outside / "other.txt").write_text("x")
+    provider = FilePathProvider(cwd=str(tmp_path / "proj"))
+    provider.set_paths(["local.py"])  # project cache must not be used
+    result = provider.get_suggestions(f"@{outside}/deep", len(f"@{outside}/deep"))
+    assert result is not None
+    values = [item.value for item in result.items]
+    assert str(outside / "deepseek-api") + "/" in values
+    assert not any(v.startswith("local") for v in values)
+
+
+def test_absolute_path_completion_preserves_leading_slash(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "deepseek-api").mkdir()
+    provider = FilePathProvider(cwd="/tmp")
+    text = f"check @{outside}/deep"
+    result = provider.get_suggestions(text, len(text))
+    assert result is not None
+    item = next(i for i in result.items if i.value.endswith("deepseek-api/"))
+    new_text, cursor = provider.apply_completion(text, len(text), item, result.prefix)
+    assert new_text == f"check @{outside}/deepseek-api/"
+    assert cursor == len(new_text)
+
+
+def test_absolute_path_missing_dir_returns_none():
+    provider = FilePathProvider(cwd="/tmp")
+    text = "@/no-such-dir-xyz/"
+    assert provider.get_suggestions(text, len(text)) is None

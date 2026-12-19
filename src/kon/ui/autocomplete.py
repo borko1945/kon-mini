@@ -355,9 +355,33 @@ class FilePathProvider(AutocompleteProvider):
         return CompletionResult(items=items, prefix=prefix, replace_start=at_pos)
 
     def _get_paths(self, query: str) -> list[str]:
+        if query.startswith(("/", "~/")):
+            return self._filesystem_paths(query)
         if self._fd_path:
             return self._query_fd(query)
         return self._fuzzy_filter(query)
+
+    def _filesystem_paths(self, query: str) -> list[str]:
+        # Absolute (or ~-prefixed) queries search the real filesystem, not the
+        # project cache: list the directory implied by the partial path and
+        # filter by the final segment's prefix.
+        expanded = os.path.expanduser(query)
+        if not expanded.startswith("/"):
+            return []
+        base, _, prefix = expanded.rpartition("/")
+        try:
+            with os.scandir(base or "/") as it:
+                entries = sorted(
+                    ((e.name, e.is_dir()) for e in it),
+                    key=lambda item: (not item[1], item[0].lower()),
+                )
+        except OSError:
+            return []
+        return [
+            os.path.join(base or "/", name) + ("/" if is_dir else "")
+            for name, is_dir in entries
+            if not prefix or name.lower().startswith(prefix.lower())
+        ][:50]
 
     def _query_fd(self, query: str) -> list[str]:
         import subprocess
