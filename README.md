@@ -210,7 +210,6 @@ Here is the full config shape:
 config_version = 7
 
 [llm]
-default_model = "gpt-4o-mini"
 default_base_url = ""             # endpoint for OpenAI-compatible APIs (e.g. a local server)
 default_thinking_level = "low"    # "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
 tool_call_idle_timeout_seconds = 180
@@ -258,7 +257,7 @@ enabled = true                    # play audio when a task finishes, errors, or 
 volume = 0.5                      # 0.0 (muted) to 1.0 (full)
 ```
 
-The `ui.hidden_models` list trims the `/model` picker by model ID. Hidden models stay usable via config defaults or session resume — they're just removed from the picker.
+The `ui.hidden_models` list trims the `/model` picker by model ID. Hidden models stay usable via session resume or an explicit `--model` — they're just removed from the picker.
 
 ### Core tools
 
