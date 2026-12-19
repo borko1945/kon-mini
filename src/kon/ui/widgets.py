@@ -455,6 +455,18 @@ class StatusLine(Horizontal):
             self._hint_label = self.query_one("#exit-hint", Label)
         return self._hint_label
 
+    def _elapsed_seconds(self) -> int:
+        if self._start_time is None:
+            return 0
+        return max(0, int(time.time() - self._start_time))
+
+    @staticmethod
+    def _format_elapsed(elapsed_seconds: int) -> str:
+        minutes, seconds = divmod(elapsed_seconds, 60)
+        if minutes:
+            return f"{minutes}m {seconds}s"
+        return f"{seconds}s"
+
     def _render_spinner(self) -> Text:
         spinner_color = config.ui.colors.accent
         dim_color = config.ui.colors.dim
@@ -468,6 +480,10 @@ class StatusLine(Horizontal):
             result.append(" Sent — waiting for model...", style=config.ui.colors.subtle)
         else:
             result.append(" Working...", style=config.ui.colors.subtle)
+        if self._start_time is not None:
+            result.append(
+                f" \u2022 {self._format_elapsed(self._elapsed_seconds())}", style=dim_color
+            )
         result.append(" (", style=config.ui.colors.subtle)
         result.append("esc", style=f"{dim_color} bold")
         result.append(" to interrupt)", style=config.ui.colors.subtle)
@@ -476,16 +492,9 @@ class StatusLine(Horizontal):
         return result
 
     def _format_complete_status(self) -> Text:
-        elapsed = time.time() - self._start_time if self._start_time else 0
-        elapsed_str = f"{int(elapsed)}s"
-        if elapsed >= 60:
-            minutes = int(elapsed // 60)
-            seconds = round(elapsed % 60)
-            elapsed_str = f"{minutes}m {seconds}s"
-
         dim_color = config.ui.colors.dim
         result = Text()
-        status = f"{elapsed_str} • {self._tool_calls}x"
+        status = f"{self._format_elapsed(self._elapsed_seconds())} • {self._tool_calls}x"
         result.append(status, style=dim_color)
         return result
 

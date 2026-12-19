@@ -71,3 +71,32 @@ def test_delete_session_hint_updates_layout() -> None:
 
     assert cast(Any, label.content).plain == "ctrl+d again to delete session"
     assert label.layout_values == [True]
+
+
+def test_status_line_shows_elapsed_seconds_for_waiting_and_working(monkeypatch):
+    monkeypatch.setattr("kon.ui.widgets.time.time", lambda: 107.9)
+    for status_name, label in [
+        ("waiting", "Sent \u2014 waiting for model..."),
+        ("running", "Working..."),
+    ]:
+        status = StatusLine()
+        status._status = status_name
+        status._start_time = 100.0
+        rendered = status._render_spinner()
+        assert f"{label} \u2022 7s (esc to interrupt)" in rendered.plain
+
+
+def test_format_elapsed_uses_minutes_at_60_seconds_and_never_60_seconds():
+    assert StatusLine._format_elapsed(0) == "0s"
+    assert StatusLine._format_elapsed(59) == "59s"
+    assert StatusLine._format_elapsed(60) == "1m 0s"
+    assert StatusLine._format_elapsed(119) == "1m 59s"
+    assert StatusLine._format_elapsed(125) == "2m 5s"
+
+
+def test_complete_status_shows_minutes_for_long_turns(monkeypatch):
+    status = StatusLine()
+    status._start_time = 100.0
+    status._tool_calls = 2
+    monkeypatch.setattr("kon.ui.widgets.time.time", lambda: 165.9)
+    assert status._format_complete_status().plain == "1m 5s \u2022 2x"
