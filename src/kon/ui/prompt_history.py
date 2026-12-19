@@ -17,6 +17,10 @@ class PromptHistory:
         self._entries: list[str] = []
         self._index: int = 0
         self._draft: str = ""
+        self._searching = False
+        self._search_query = ""
+        self._search_matches: list[str] = []
+        self._search_pos = -1
         self._load()
 
     def _load(self) -> None:
@@ -81,6 +85,78 @@ class PromptHistory:
     def _reset_index(self) -> None:
         self._index = 0
         self._draft = ""
+
+    @property
+    def is_searching(self) -> bool:
+        return self._searching
+
+    @property
+    def search_query(self) -> str:
+        return self._search_query
+
+    @property
+    def search_match(self) -> str | None:
+        if 0 <= self._search_pos < len(self._search_matches):
+            return self._search_matches[self._search_pos]
+        return None
+
+    def begin_search(self, current_text: str) -> None:
+        self._searching = True
+        self._search_query = ""
+        self._search_matches = []
+        self._search_pos = -1
+        self._draft = current_text
+
+    def handle_search_key(
+        self, key: str, character: str | None, current_text: str
+    ) -> tuple[bool, str | None]:
+        # The one place search keys are interpreted. Returns (handled, text to
+        # show); text is None when the current textarea content should stay.
+        if not self._searching:
+            if key != "ctrl+r":
+                return False, None
+            self.begin_search(current_text)
+            return True, None
+        if key in ("enter", "escape"):
+            return False, None  # handled by the InputBox submit/cancel bindings
+        if key == "ctrl+r":
+            return True, self.next_search_match()
+        if key == "backspace":
+            return True, self.update_search(self._search_query[:-1])
+        if character and len(character) == 1 and character.isprintable():
+            return True, self.update_search(self._search_query + character)
+        return True, None  # swallow other keys (up/down/tab/...) while searching
+
+    def update_search(self, query: str) -> str | None:
+        self._search_query = query
+        needle = query.lower()
+        self._search_matches = (
+            [e for e in reversed(self._entries) if needle in e.lower()] if needle else []
+        )
+        self._search_pos = 0 if self._search_matches else -1
+        return self.search_match
+
+    def next_search_match(self) -> str | None:
+        if self._search_pos < len(self._search_matches) - 1:
+            self._search_pos += 1
+        return self.search_match
+
+    def accept_search(self) -> str:
+        result = self.search_match or self._draft
+        self._end_search()
+        return result
+
+    def cancel_search(self) -> str:
+        result = self._draft
+        self._end_search()
+        return result
+
+    def _end_search(self) -> None:
+        self._searching = False
+        self._search_query = ""
+        self._search_matches = []
+        self._search_pos = -1
+        self._reset_index()
 
     def navigate(self, direction: int, current_text: str) -> str | None:
         if not self._entries:

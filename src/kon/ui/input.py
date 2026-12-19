@@ -131,6 +131,15 @@ class Kon(TextArea):
         self._slash_command_names = frozenset(names)
 
     async def _on_key(self, event: events.Key) -> None:
+        box = next((a for a in self.ancestors if hasattr(a, "_handle_history_search_key")), None)
+        history = getattr(box, "_history", None)
+        if (
+            box is not None
+            and (event.key == "ctrl+r" or (history is not None and history.is_searching))
+            and getattr(box, "_handle_history_search_key")(event)
+        ):
+            event.prevent_default()
+            return
         paste_debug_log("key-input", f"key={event.key!r} char={event.character!r}")
         future = getattr(self.app, "_approval_future", None)
         approval_keys = ("y", "Y", "n", "N")
@@ -638,6 +647,8 @@ class InputBox(Vertical):
     # -------------------------------------------------------------------------
 
     def action_submit(self) -> None:
+        if getattr(self, "_history", None) is not None and self._finish_search(accept=True):
+            return
         future = getattr(self.app, "_approval_future", None)
         if future and not future.done() and not self.text:
             app_on_key = getattr(self.app, "on_key", None)
@@ -703,6 +714,8 @@ class InputBox(Vertical):
         self.query_one("#input-textarea", TextArea).insert("\n")
 
     def action_cancel(self) -> None:
+        if getattr(self, "_history", None) is not None and self._finish_search(accept=False):
+            return
         if self._is_completing:
             if getattr(self.app, "_selection_mode", None) == "tree":
                 selector = self.app.query_one("#tree-selector")
@@ -949,13 +962,44 @@ class InputBox(Vertical):
     def _add_to_history(self, text: str) -> None:
         self._history.append(text)
 
-    def _history_navigate(self, direction: int) -> None:
+    def _set_textarea_text(self, text: str) -> None:
         textarea = self.query_one("#input-textarea", TextArea)
-        result = self._history.navigate(direction, textarea.text)
-        if result is None:
-            return
         textarea.clear()
-        textarea.insert(result)
+        textarea.insert(text)
+
+    def _history_navigate(self, direction: int) -> None:
+        result = self._history.navigate(
+            direction, self.query_one("#input-textarea", TextArea).text
+        )
+        if result is not None:
+            self._set_textarea_text(result)
+
+    def _render_search(self) -> None:
+        if self._prefix is None:
+            return
+        if self._history.is_searching:
+            self._prefix.update(f"(reverse-i-search)`{self._history.search_query}`': ")
+        else:
+            self._set_shell_mode(self._shell_mode)
+
+    def _finish_search(self, accept: bool) -> bool:
+        history = getattr(self, "_history", None)
+        if history is None or not history.is_searching:
+            return False
+        self._set_textarea_text(history.accept_search() if accept else history.cancel_search())
+        self._render_search()
+        return True
+
+    def _handle_history_search_key(self, event: events.Key) -> bool:
+        handled, text = self._history.handle_search_key(
+            event.key, event.character, self.query_one("#input-textarea", TextArea).text
+        )
+        if not handled:
+            return False
+        if text is not None:
+            self._set_textarea_text(text)
+        self._render_search()
+        return True
 
     # -------------------------------------------------------------------------
     # Messages

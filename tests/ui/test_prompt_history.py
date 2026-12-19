@@ -96,3 +96,59 @@ def test_corrupt_lines_ignored(tmp_path):
 
     h = PromptHistory()
     assert h._entries == ["good", "also good"]
+
+
+def test_reverse_search_newest_first_and_advance():
+    h = PromptHistory()
+    h.append("fix login bug")
+    h.append("fix logout")
+    h.append("add feature")
+    h.begin_search("draft")
+    assert h.update_search("fix") == "fix logout"
+    assert h.next_search_match() == "fix login bug"
+    assert h.next_search_match() == "fix login bug"  # stays at oldest
+    assert h.accept_search() == "fix login bug"
+
+
+def test_reverse_search_case_insensitive_and_cancel_restores_draft():
+    h = PromptHistory()
+    h.append("Hello World")
+    h.begin_search("my draft")
+    assert h.update_search("hello") == "Hello World"
+    assert h.cancel_search() == "my draft"
+    assert not h.is_searching
+
+
+def test_reverse_search_no_match_keeps_draft_on_accept():
+    h = PromptHistory()
+    h.append("hello")
+    h.begin_search("draft")
+    assert h.update_search("zzz") is None
+    assert h.accept_search() == "draft"
+
+
+def test_reverse_search_shortening_query_recomputes():
+    h = PromptHistory()
+    h.append("apple")
+    h.append("apply")
+    h.begin_search("")
+    query = "appl"
+    assert h.update_search(query) == "apply"
+    assert h.update_search(query[:-1]) == "apply"  # "app": newest match still "apply"
+    assert h.update_search("appz") is None
+
+
+def test_handle_search_key_is_single_entry_point():
+    h = PromptHistory()
+    h.append("fix login bug")
+    h.append("fix logout")
+    assert h.handle_search_key("f", "f", "") == (False, None)
+    assert h.handle_search_key("ctrl+r", None, "draft") == (True, None)
+    assert h.handle_search_key("f", "f", "") == (True, "fix logout")
+    assert h.handle_search_key("i", "i", "") == (True, "fix logout")
+    assert h.handle_search_key("x", "x", "") == (True, "fix logout")
+    assert h.handle_search_key("ctrl+r", None, "") == (True, "fix login bug")
+    assert h.handle_search_key("backspace", None, "") == (True, "fix logout")
+    assert h.handle_search_key("up", None, "") == (True, None)  # swallowed
+    assert h.handle_search_key("enter", None, "") == (False, None)  # binding handles it
+    assert h.handle_search_key("escape", None, "") == (False, None)
