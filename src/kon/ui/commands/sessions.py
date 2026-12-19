@@ -25,7 +25,7 @@ class SessionCommands(CommandSupport):
 
     def _clear_conversation(self) -> None:
         if self._runtime.session:
-            self._runtime.new_session()
+            self._runtime.new_session(reload_context=True)
             self._sync_runtime_state()
             info_bar = self.query_one("#info-bar", InfoBar)
             info_bar.set_tokens(0, 0, 0, 0)
@@ -34,7 +34,7 @@ class SessionCommands(CommandSupport):
         chat.add_info_message("Conversation cleared")
 
     def _new_conversation(self) -> None:
-        self._runtime.new_session()
+        self._runtime.new_session(reload_context=True)
         self._sync_runtime_state()
 
         chat = self.query_one("#chat-log", ChatLog)
@@ -58,7 +58,6 @@ class SessionCommands(CommandSupport):
 
         chat.add_session_info(getattr(self, "VERSION", ""))
 
-        self._runtime.reload_context()
         self._sync_runtime_state()
         if self._runtime.agent is not None:
             self._sync_slash_commands()

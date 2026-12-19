@@ -13,7 +13,7 @@ from .llm.models import DEFAULT_MAX_TOKENS
 from .loop import Agent, build_system_prompt
 from .providers import ModelRef, Registry, failed_warnings, persist_last_used, select_initial
 from .session import CustomMessageEntry, MessageEntry, Session
-from .tools import BaseTool
+from .tools import BaseTool, get_tool_definitions, get_tools
 
 
 def create_provider(config: ProviderConfig) -> BaseProvider:
@@ -52,7 +52,8 @@ class ConversationRuntime:
         self.cwd = cwd
         self.model: str | None = None  # "provider/model"
         self.thinking_level = thinking_level
-        self.tools = tools
+        self._default_tools = list(tools)
+        self.tools = list(tools)
         self.provider: BaseProvider | None = None
         self.session: Session | None = None
         self.agent: Agent | None = None
@@ -65,6 +66,12 @@ class ConversationRuntime:
         return (session.system_prompt if session else None) or build_system_prompt(
             self.cwd, context=context, tools=self.tools
         )
+
+    def _restore_session_tools(self, session: Session | None) -> None:
+        if session and session.tools is not None:
+            self.tools = get_tools(session.tools)
+        else:
+            self.tools = list(self._default_tools)
 
     def _lookup_model(self, key: str | None) -> Model | None:
         ref = ModelRef.parse(key)
@@ -131,6 +138,7 @@ class ConversationRuntime:
                     session_ref = ModelRef(provider=model_info[0], model=model_info[1])
                 thinking_level = session.thinking_level
 
+        self._restore_session_tools(session)
         model, registry, persisted_thinking = select_initial(self.cwd, session_ref)
         self._registry = registry
         # A resumed/continued session keeps its own thinking level.
@@ -213,7 +221,7 @@ class ConversationRuntime:
             provider=model.provider if model else None,
             base_url=model.base_url if model else None,
             thinking_level=self.thinking_level,
-            system_prompt=self.resolve_system_prompt(),
+            system_prompt=self.resolve_system_prompt(context=self.context),
             tools=[t.name for t in self.tools],
         )
         if model:
@@ -221,6 +229,9 @@ class ConversationRuntime:
         return session
 
     def new_session(self, *, reload_context: bool = False) -> Session:
+        self._restore_session_tools(None)
+        if reload_context:
+            self.context = Context.load(self.cwd)
         session = self.create_session()
         self.session = session
         if session.model:
@@ -228,12 +239,8 @@ class ConversationRuntime:
                 session.model[0] + "/" + session.model[1] if session.model[0] else session.model[1]
             )
         self._sync_provider_session_id()
-        if self.agent is not None:
-            self.agent.session = session
-            if reload_context:
-                self.agent.reload_context()
-        elif self.provider is not None:
-            self.agent = self._new_agent(self.provider, session)
+        if self.provider is not None:
+            self.agent = self._new_agent(self.provider, session, self.context)
         return session
 
     def switch_model(self, model: Model) -> None:
@@ -262,6 +269,8 @@ class ConversationRuntime:
             self.session.set_model(model.id, model.provider, provider_config.base_url)
         if self.agent and self.provider:
             self.agent.provider = self.provider
+            self.agent.config.context_window = model.context_window
+            self.agent.config.max_output_tokens = model.max_tokens
         self._persist_last_used(model)
 
     def set_thinking_level(self, level: str) -> None:
@@ -305,6 +314,7 @@ class ConversationRuntime:
         self.model = model
         self.thinking_level = thinking_level
         self.provider = provider
+        self._restore_session_tools(session)
 
         if restored and self.provider and model_info:
             self.provider.config.model = model_info[1]
@@ -395,14 +405,17 @@ class ConversationRuntime:
 
         tokens_before = self.latest_assistant_usage_tokens()
         summary = await generate_summary(
-            self.session.all_messages,
+            self.session.messages,
             self.provider,
             system_prompt=self.agent.system_prompt,
             max_tokens=summary_max_tokens(
-                self.agent.config.context_window or kon_config.agent.default_context_window,
+                self.agent.config.context_window
+                or self.context_window_for(self.model)
+                or kon_config.agent.default_context_window,
                 tokens_before,
                 self.provider.config.max_tokens,
             ),
+            tools=get_tool_definitions(self.tools),
         )
         self.session.append_compaction(
             summary=summary,
@@ -417,10 +430,11 @@ class ConversationRuntime:
 
         source_session = self.session
         prompt = await generate_handoff_prompt(
-            source_session.all_messages,
+            source_session.messages,
             self.provider,
             system_prompt=self.agent.system_prompt,
             query=query,
+            tools=get_tool_definitions(self.tools),
         )
 
         source_session_id = source_session.id
@@ -443,7 +457,7 @@ class ConversationRuntime:
 
         self.session = new_session
         self._sync_provider_session_id()
-        if self.agent is not None:
-            self.agent.session = new_session
+        if self.provider is not None:
+            self.agent = self._new_agent(self.provider, new_session, self.context)
 
         return HandoffResult(prompt=prompt, source_session=source_session, new_session=new_session)

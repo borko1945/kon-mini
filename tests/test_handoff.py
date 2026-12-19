@@ -194,7 +194,7 @@ async def test_do_handoff_creates_link_entries_and_prefills_prompt(monkeypatch):
     input_box = _FakeInput()
     app = _TestCommandsApp(session=session, provider=provider, chat=chat, input_box=input_box)
 
-    async def _fake_handoff(messages, _provider_obj, system_prompt, query):
+    async def _fake_handoff(messages, _provider_obj, system_prompt, query, **kwargs):
         return "Task: Implement phase two"
 
     monkeypatch.setattr("kon.runtime.generate_handoff_prompt", _fake_handoff)

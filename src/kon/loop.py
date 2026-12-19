@@ -43,7 +43,7 @@ from .events import (
 )
 from .llm import BaseProvider
 from .session import MessageEntry, Session
-from .tools import BaseTool
+from .tools import BaseTool, get_tool_definitions
 from .turn import run_single_turn
 
 
@@ -301,16 +301,18 @@ class Agent:
         yield CompactionStartEvent()
 
         try:
-            # Use all_messages (uncompacted) for summarization so LLM sees full history.
+            # Summarize the active (already compacted, if any) view so subsequent
+            # compactions stay within the context window and match the cached prefix.
             # Clamp the output budget so input + output can't exceed the context window
             # (a default-budget summary request can otherwise 400 by a single token).
             summary = await generate_summary(
-                self.session.all_messages,
+                self.session.messages,
                 self.provider,
                 system_prompt,
                 max_tokens=summary_max_tokens(
                     context_window, tokens_before, self.provider.config.max_tokens
                 ),
+                tools=get_tool_definitions(self.tools),
             )
 
             # Everything before is summarized, nothing "kept"

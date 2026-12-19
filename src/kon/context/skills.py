@@ -226,7 +226,7 @@ def _load_skills_from_dir(
         warnings.append(SkillWarning(str(directory), legacy_warning))
 
     try:
-        for entry in directory.iterdir():
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
             if entry.name.startswith("."):
                 continue
             if not entry.is_dir():

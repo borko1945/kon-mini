@@ -10,7 +10,7 @@ Overflow formula:
     total_tokens >= context_window - min(buffer_tokens, max_output_tokens)
 """
 
-from ..core.types import Message, TextPart, Usage, UserMessage
+from ..core.types import Message, ToolDefinition, Usage, UserMessage
 from ..llm.base import BaseProvider
 
 SUMMARIZATION_PROMPT = """Provide a detailed prompt for continuing our \
@@ -102,17 +102,10 @@ async def generate_summary(
     provider: BaseProvider,
     system_prompt: str | None = None,
     max_tokens: int | None = None,
+    tools: list[ToolDefinition] | None = None,
 ) -> str:
-    """Send the full conversation + summarization prompt to the LLM, return summary text."""
+    """Send the conversation + summarization prompt to the LLM, return summary text."""
     summary_messages: list[Message] = [*messages, UserMessage(content=SUMMARIZATION_PROMPT)]
-
-    stream = await provider.stream(
-        summary_messages, system_prompt=system_prompt, tools=None, max_tokens=max_tokens
+    return await provider.collect_text(
+        summary_messages, system_prompt=system_prompt, tools=tools, max_tokens=max_tokens
     )
-
-    text_parts: list[str] = []
-    async for part in stream:
-        if isinstance(part, TextPart):
-            text_parts.append(part.text)
-
-    return "".join(text_parts)

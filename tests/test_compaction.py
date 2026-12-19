@@ -539,6 +539,54 @@ class TestCompactionUsageBacktracking:
         assert provider.stream_max_tokens < 16_384
         assert 180_235 + provider.stream_max_tokens < 196_608
 
+    @pytest.mark.asyncio
+    async def test_subsequent_compaction_uses_compacted_messages(self, monkeypatch):
+        session = Session.in_memory()
+        session.append_message(UserMessage(content="ancient message"))
+        session.append_compaction(
+            summary="First summary", first_kept_entry_id=session.leaf_id or "", tokens_before=5000
+        )
+        session.append_message(UserMessage(content="recent message"))
+        session.append_message(
+            AssistantMessage(
+                content=[TextContent(text="recent reply")],
+                usage=Usage(input_tokens=3000, output_tokens=500),
+            )
+        )
+
+        captured: list = []
+
+        async def _capture_summary(messages, *args, **kwargs):
+            captured.extend(messages)
+            return "Second summary"
+
+        monkeypatch.setattr("kon.loop.generate_summary", _capture_summary)
+
+        agent = Agent(
+            provider=MockProvider(),
+            tools=[],
+            session=session,
+            system_prompt="system",
+            config=AgentConfig(context_window=1000, max_output_tokens=1),
+        )
+        events = [e async for e in agent._check_compaction(StopReason.STOP, "system", None)]
+        assert [e.type for e in events] == ["compaction_start", "compaction_end"]
+        assert all(getattr(m, "content", None) != "ancient message" for m in captured)
+        assert any(getattr(m, "content", None) == "recent message" for m in captured)
+
+    def test_new_session_reloads_context_and_keeps_prompt_in_sync(self, tmp_path):
+        runtime = ConversationRuntime(cwd=str(tmp_path), thinking_level="high", tools=[])
+        runtime.provider = MockProvider()
+        session = runtime.new_session(reload_context=True)
+        assert runtime.agent is not None
+        assert runtime.agent.system_prompt == session.system_prompt
+
+        (tmp_path / "AGENTS.md").write_text("fresh instructions")
+        session = runtime.new_session(reload_context=True)
+        assert runtime.agent is not None
+        assert "fresh instructions" in runtime.agent.system_prompt
+        assert runtime.agent.system_prompt == session.system_prompt
+
 
 # ---------------------------------------------------------------------------
 # Config tests

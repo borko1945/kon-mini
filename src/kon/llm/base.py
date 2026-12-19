@@ -8,7 +8,7 @@ import httpx
 
 from kon import config as kon_config
 
-from ..core.types import Message, StreamPart, ToolDefinition, Usage
+from ..core.types import Message, StreamPart, TextPart, ToolDefinition, Usage
 
 DEFAULT_THINKING_LEVELS: list[str] = [
     "none",
@@ -162,6 +162,24 @@ class BaseProvider(ABC):
             temperature=temperature,
             max_tokens=max_tokens,
         )
+
+    async def collect_text(
+        self,
+        messages: list[Message],
+        *,
+        system_prompt: str | None = None,
+        tools: list[ToolDefinition] | None = None,
+        max_tokens: int | None = None,
+    ) -> str:
+        while True:
+            stream = await self.stream(
+                messages, system_prompt=system_prompt, tools=tools, max_tokens=max_tokens
+            )
+            text_parts = [part.text async for part in stream if isinstance(part, TextPart)]
+            text = "".join(text_parts)
+            if text.strip() or not tools:
+                return text
+            tools = None
 
     @abstractmethod
     async def _stream_impl(
