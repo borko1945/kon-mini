@@ -40,6 +40,47 @@ def blend_hex(base: str, overlay: str, overlay_weight: float) -> str:
     return f"#{channels[0]:02x}{channels[1]:02x}{channels[2]:02x}"
 
 
+# Minimum contrast ratio for footer text (model name, context/tokens) so it
+# stays legible on themes whose subtle shade sits too close to the background.
+FOOTER_MIN_CONTRAST = 4.0
+
+
+def _relative_luminance(hex_color: str) -> float:
+    def channel(value: int) -> float:
+        c = value / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast_ratio(color_a: str, color_b: str) -> float:
+    lum_a, lum_b = _relative_luminance(color_a), _relative_luminance(color_b)
+    lighter, darker = max(lum_a, lum_b), min(lum_a, lum_b)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def readable_color(color: str, bg: str, fg: str, target: float) -> str:
+    """Blend `color` toward `fg` until it reaches `target` contrast against `bg`.
+
+    Keeps footer text legible across themes. Returns `color` unchanged when it
+    already meets the target, so already-readable themes are left untouched.
+    """
+    if _contrast_ratio(color, bg) >= target:
+        return color
+    low, high = 0.0, 1.0
+    result = fg
+    for _ in range(10):
+        mid = (low + high) / 2
+        candidate = blend_hex(color, fg, mid)
+        if _contrast_ratio(candidate, bg) >= target:
+            result = candidate
+            high = mid
+        else:
+            low = mid
+    return result
+
+
 class FileChangesModal(ModalScreen[None]):
     BINDINGS: ClassVar[list] = [("escape", "dismiss_modal", "Close")]
 
@@ -199,7 +240,8 @@ class InfoBar(Vertical):
         return result
 
     def _format_row1_right(self) -> Text:
-        color = config.ui.colors.subtle
+        colors = config.ui.colors
+        color = readable_color(colors.subtle, colors.bg, colors.fg, FOOTER_MIN_CONTRAST)
         result = Text(style=color)
         parts = []
 
@@ -255,7 +297,9 @@ class InfoBar(Vertical):
 
     def _format_row2_right(self) -> Text:
         parts = [part for part in (self._model, self._thinking_level) if part]
-        return Text(" • ".join(parts), style=config.ui.colors.subtle)
+        colors = config.ui.colors
+        color = readable_color(colors.subtle, colors.bg, colors.fg, FOOTER_MIN_CONTRAST)
+        return Text(" • ".join(parts), style=color)
 
     def update_tokens(
         self,
