@@ -6,6 +6,8 @@ config_version = 7
 # (e.g. a local/self-hosted OpenAI-compatible server).
 # Leave empty to use $KON_BASE_URL, or the OpenAI SDK default when that is unset.
 default_base_url = ""
+# Model used for new sessions when --model is not given (must be discovered).
+last_used_model = ""
 default_thinking_level = "low"
 # Abort a tool call if it stays idle for this long during a turn.
 # Helps prevent stalled tool executions from hanging the agent loop.

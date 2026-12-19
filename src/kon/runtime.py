@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config as kon_config
+from .config import set_last_used_model
 from .context import Context
 from .core.compaction import generate_summary, summary_max_tokens
 from .core.handoff import generate_handoff_prompt
@@ -93,6 +94,14 @@ class ConversationRuntime:
 
     def _lookup_model(self, model_id: str) -> Model | None:
         return self._discovered.get(model_id)
+
+    def _persist_last_used_model(self, model_id: str | None) -> None:
+        if not model_id:
+            return
+        try:
+            set_last_used_model(model_id)
+        except Exception:
+            pass
 
     def context_window_for(self, model_id: str) -> int | None:
         model_info = self._lookup_model(model_id)
@@ -189,16 +198,20 @@ class ConversationRuntime:
             else {}
         )
         if model is None and not resume_session and not continue_recent:
-            # Prefer the last used model (most recent session), else the
-            # first discovered model.
-            last = Session.last_used_model(self.cwd)
-            if last and last[0] in self._discovered:
-                model, session_base_url = last
-                effective_base_url = (
-                    self.explicit_base_url or session_base_url or effective_base_url
-                )
-            elif self._discovered:
-                model = next(iter(self._discovered))
+            # Prefer the configured last used model, then the last used
+            # model from the most recent session, else the first discovered.
+            configured = kon_config.llm.last_used_model
+            if configured and configured in self._discovered:
+                model = configured
+            else:
+                last = Session.last_used_model(self.cwd)
+                if last and last[0] in self._discovered:
+                    model, session_base_url = last
+                    effective_base_url = (
+                        self.explicit_base_url or session_base_url or effective_base_url
+                    )
+                elif self._discovered:
+                    model = next(iter(self._discovered))
         provider: BaseProvider | None = None
         provider_error: str | None = None
         if model is None:
@@ -239,6 +252,8 @@ class ConversationRuntime:
         self.session = session
         self.agent = self._new_agent(provider, session, context) if provider and session else None
         self._sync_provider_session_id()
+        if provider and model:
+            self._persist_last_used_model(model)
 
         return RuntimeInitResult(provider_error=provider_error)
 
@@ -309,6 +324,7 @@ class ConversationRuntime:
             self.session.set_model(model.id, target_base_url)
         if self.agent and self.provider:
             self.agent.provider = self.provider
+        self._persist_last_used_model(model.id)
 
     def set_thinking_level(self, level: str) -> None:
         if self.provider is None:
