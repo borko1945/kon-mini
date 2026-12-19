@@ -122,6 +122,9 @@ def _detect_compat(base_url: str | None, model: str = "") -> _Compat:
     return _Compat(supports_store=host in (None, "api.openai.com"))
 
 
+NO_AUTH_API_KEY = "kon-local"
+
+
 class OpenAICompletionsProvider(BaseProvider):
     name = "openai"
     thinking_levels: list[str] = ["none", "minimal", "low", "medium", "high", "xhigh"]  # noqa: RUF012
@@ -129,10 +132,11 @@ class OpenAICompletionsProvider(BaseProvider):
     def __init__(self, config: ProviderConfig):
         super().__init__(config)
 
-        # Empty api_key means no auth: the SDK requires a string, so
-        # pass "" and let the endpoint fail fast if it needs a key.
+        # Empty api_key means no auth. The SDK requires a non-empty
+        # string, so pass a placeholder; local servers (e.g. llama-swap)
+        # ignore it, and key-requiring endpoints fail fast with 401.
         self._client = AsyncOpenAI(
-            api_key=config.api_key or "",
+            api_key=config.api_key or NO_AUTH_API_KEY,
             base_url=config.base_url,
             timeout=kon_config.llm.request_timeout_seconds,
             http_client=make_http_client(),

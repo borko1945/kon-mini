@@ -219,11 +219,11 @@ async def test_openai_completions_sends_enable_thinking_for_local_gemma() -> Non
     assert kwargs["messages"][0]["content"] == "< |think|>You are helpful"
 
 
-def test_openai_completions_empty_key_uses_empty_string() -> None:
+def test_openai_completions_empty_key_uses_placeholder() -> None:
     provider = OpenAICompletionsProvider(
         ProviderConfig(base_url="https://api.example.com/v1", model="some-model", api_key=None)
     )
-    assert provider._client.api_key == ""
+    assert provider._client.api_key == "kon-local"
 
 
 @pytest.mark.parametrize(
