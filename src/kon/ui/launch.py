@@ -76,14 +76,12 @@ def _print_exit_message(
 def run_tui(args: argparse.Namespace, *, extra_tools: list[str] | None) -> None:
     app = Kon(
         model=args.model,
-        provider=args.provider,
         api_key=args.api_key,
         base_url=args.base_url,
         resume_session=args.resume_session,
         continue_recent=args.continue_recent,
         extra_tools=extra_tools,
-        openai_compat_auth_mode=args.openai_compat_auth,
-        anthropic_compat_auth_mode=args.anthropic_compat_auth,
+        auth_mode=args.auth_mode,
     )
     app.run()
 

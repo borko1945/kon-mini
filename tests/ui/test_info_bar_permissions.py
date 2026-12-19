@@ -62,10 +62,8 @@ def test_info_bar_updates_git_branch_without_layout(monkeypatch):
     assert label.layout_values == [False]
 
 
-def test_info_bar_model_footer_uses_dot_separators_without_provider_parens():
+def test_info_bar_model_footer_uses_dot_separators():
     info_bar = InfoBar("/tmp", "gpt-5", thinking_level="high")
-    info_bar._model_provider = "openai"
-
     rendered = info_bar._format_row2_right()
 
-    assert rendered.plain == "openai • gpt-5 • high"
+    assert rendered.plain == "gpt-5 • high"

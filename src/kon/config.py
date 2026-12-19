@@ -61,8 +61,7 @@ class UIConfig(BaseModel):
     # Show the list of keyboard shortcuts in the welcome section on launch.
     # Set to false to hide the shortcuts panel.
     show_welcome_shortcuts: bool = True
-    # Models hidden from the /model picker. Use a provider name ("openrouter")
-    # to hide all its models, or "provider:model" to hide a specific model.
+    # Model IDs hidden from the /model picker.
     # Hidden models remain usable via config defaults or session resume.
     hidden_models: list[str] = []
 
@@ -84,8 +83,10 @@ class SystemPromptConfig(BaseModel):
 
 
 class AuthConfig(BaseModel):
-    openai_compat: AuthMode = "auto"
-    anthropic_compat: AuthMode = "auto"
+    # Auth policy for OpenAI-compatible endpoints: "auto" injects a
+    # placeholder key for local/self-hosted endpoints when no key is set,
+    # "required" demands a real key, "none" always injects a placeholder.
+    mode: AuthMode = "auto"
 
 
 class TLSConfig(BaseModel):
@@ -93,7 +94,6 @@ class TLSConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    default_provider: str
     default_model: str
     default_base_url: str = ""
     default_thinking_level: str
@@ -351,13 +351,8 @@ def _migrate_v3_to_v4(data: dict[str, Any]) -> dict[str, Any]:
         llm = {}
         migrated["llm"] = llm
 
-    auth = llm.get("auth")
-    if not isinstance(auth, dict):
-        auth = {}
-        llm["auth"] = auth
-
-    auth.setdefault("openai_compat", "auto")
-    auth.setdefault("anthropic_compat", "auto")
+    # The openai_compat/anthropic_compat -> mode conversion happens in
+    # _migrate_v6_to_v7; every migration chain passes through it.
 
     meta = migrated.get("meta")
     if not isinstance(meta, dict):
@@ -407,6 +402,34 @@ def _migrate_v5_to_v6(data: dict[str, Any]) -> dict[str, Any]:
     return migrated
 
 
+def _migrate_v6_to_v7(data: dict[str, Any]) -> dict[str, Any]:
+    migrated = Config._apply_legacy_key_shims(data)
+    llm = migrated.get("llm")
+    if not isinstance(llm, dict):
+        llm = {}
+        migrated["llm"] = llm
+
+    # Providers were removed: selection is by model id + base URL only.
+    llm.pop("default_provider", None)
+
+    auth = llm.get("auth")
+    if not isinstance(auth, dict):
+        auth = {}
+        llm["auth"] = auth
+    if "mode" not in auth and "openai_compat" in auth:
+        auth["mode"] = auth["openai_compat"]
+    auth.pop("openai_compat", None)
+    auth.pop("anthropic_compat", None)
+    auth.setdefault("mode", "auto")
+
+    meta = migrated.get("meta")
+    if not isinstance(meta, dict):
+        migrated["meta"] = {"config_version": 7}
+    else:
+        meta["config_version"] = 7
+    return migrated
+
+
 def _migrate_config_data(data: dict[str, Any]) -> tuple[dict[str, Any], int, int, bool]:
     original = deepcopy(data)
     current_version = _get_config_version(original)
@@ -436,6 +459,10 @@ def _migrate_config_data(data: dict[str, Any]) -> tuple[dict[str, Any], int, int
         if current_version == 5:
             migrated = _migrate_v5_to_v6(migrated)
             current_version = 6
+            continue
+        if current_version == 6:
+            migrated = _migrate_v6_to_v7(migrated)
+            current_version = 7
             continue
         break
 

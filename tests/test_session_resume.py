@@ -41,8 +41,8 @@ class _FakeInfoBar:
     def set_file_changes(self, file_changes: dict[str, tuple[int, int]]) -> None:
         self.file_changes_calls.append(file_changes)
 
-    def set_model(self, model_id: str, provider: str | None) -> None:
-        self.models.append((model_id, provider))
+    def set_model(self, model_id: str, base_url: str | None = None) -> None:
+        self.models.append((model_id, base_url))
 
     def set_thinking_level(self, level: str) -> None:
         self.thinking_levels.append(level)
@@ -73,7 +73,6 @@ class _TestSessionApp(SessionUIMixin):
         self._provider = provider
         self._tools = []
         self._model = "mock-model"
-        self._model_provider = "mock"
         self._thinking_level = "high"
         self._api_key = None
         self._hide_thinking = False
@@ -84,7 +83,6 @@ class _TestSessionApp(SessionUIMixin):
         self._runtime = ConversationRuntime(
             cwd=self._cwd,
             model=self._model,
-            model_provider=self._model_provider,
             api_key=self._api_key,
             base_url=None,
             thinking_level=self._thinking_level,
@@ -115,7 +113,6 @@ class _TestSessionApp(SessionUIMixin):
 
     def _sync_runtime_state(self) -> None:
         self._model = self._runtime.model
-        self._model_provider = self._runtime.model_provider
         self._thinking_level = self._runtime.thinking_level
         self._provider = self._runtime.provider
         self._session = self._runtime.session
@@ -127,13 +124,13 @@ async def test_loading_session_rebuilds_agent_with_persisted_system_prompt(tmp_p
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
 
     original_session = Session.create(
-        "/test/project", provider="mock", model_id="mock-model", system_prompt="old prompt"
+        "/test/project", model_id="mock-model", system_prompt="old prompt"
     )
     provider = MockProvider()
     app = _TestSessionApp(session=original_session, provider=provider)
 
     resumed_session = Session.create(
-        "/test/project", provider="mock", model_id="mock-model", system_prompt="persisted prompt"
+        "/test/project", model_id="mock-model", system_prompt="persisted prompt"
     )
     resumed_session.append_message(AssistantMessage(content=[TextContent(text="hi")]))
 

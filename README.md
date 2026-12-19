@@ -41,7 +41,7 @@ Kon is a minimal coding agent focused on a tiny core prompt, a small built-in to
 - [Context Loading](#context-loading)
   - [AGENTS.md](#agentsmd)
   - [Skills](#skills)
-- [Providers and Models](#providers-and-models)
+- [Models and Endpoints](#models-and-endpoints)
   - [API keys](#api-keys)
   - [Local models](#local-models)
 - [Permissions](#permissions)
@@ -68,11 +68,8 @@ kon
 ```
 
 ```text
-usage: kon [-h] [--model MODEL]
-           [--provider {deepseek,openai,openai-responses,openrouter,zhipu}]
-           [--prompt [PROMPT]] [--api-key API_KEY] [--base-url BASE_URL]
-           [--openai-compat-auth {auto,required,none}]
-           [--anthropic-compat-auth {auto,required,none}]
+usage: kon [-h] [--model MODEL] [--prompt [PROMPT]] [--api-key API_KEY]
+           [--base-url BASE_URL] [--auth-mode {auto,required,none}]
            [--insecure-skip-verify] [--continue] [--resume RESUME_SESSION]
            [--register-skills] [--version] [--extra-tools EXTRA_TOOLS]
 
@@ -81,8 +78,6 @@ Kon
 options:
   -h, --help            show this help message and exit
   --model, -m MODEL     Model to use
-  --provider {deepseek,openai,openai-responses,openrouter,zhipu}
-                        Provider to use
   --prompt, -p [PROMPT]
                         Run a single prompt non-interactively, then exit (omit
                         the value or pipe stdin to read the prompt from stdin)
@@ -90,17 +85,18 @@ options:
                         API key
   --base-url, -u BASE_URL
                         Base URL for API
-  --openai-compat-auth {auto,required,none}
+  --auth-mode {auto,required,none}
                         Auth mode for OpenAI-compatible endpoints
-  --anthropic-compat-auth {auto,required,none}
-                        Auth mode for Anthropic-compatible endpoints
   --insecure-skip-verify
                         Skip TLS verification (e.g. self-signed certs on local
-                        providers)
+                        endpoints)
   --continue, -c        Resume the most recent session
   --resume, -r RESUME_SESSION
                         Resume a specific session by ID (full or unique
                         prefix)
+  --register-skills     Register skills as slash commands even without
+                        register_cmd in their frontmatter (treated as 'only';
+                        see also KON_AUTO_REGISTER_SKILLS)
   --version             show program's version number and exit
   --extra-tools EXTRA_TOOLS
                         Comma-separated extra tools to enable (e.g.
@@ -110,8 +106,8 @@ options:
 ### Common examples
 
 ```bash
-# choose a provider and model explicitly
-kon --provider deepseek -m deepseek-flash
+# choose an endpoint and model explicitly
+kon --base-url https://api.example.com/v1 -m some-model
 
 # continue your latest session
 kon -c
@@ -150,7 +146,7 @@ cat task.md | kon -p
 kon -p "summarize this module" > out.txt
 ```
 
-In this mode tools run **auto-approved** (no confirmation prompts). The final assistant response is printed to stdout on a clean finish; errors go to stderr. Exit codes: `0` completed, `1` error, `2` startup error (empty prompt or provider/init failure), `3` hit the max-turn limit. Session flags (`-c`/`--continue`, `-r`/`--resume`) aren't supported in this mode.
+In this mode tools run **auto-approved** (no confirmation prompts). The final assistant response is printed to stdout on a clean finish; errors go to stderr. Exit codes: `0` completed, `1` error, `2` startup error (empty prompt or init failure), `3` hit the max-turn limit. Session flags (`-c`/`--continue`, `-r`/`--resume`) aren't supported in this mode.
 
 ### Install from source
 
@@ -211,24 +207,22 @@ Here is the full config shape:
 
 ```toml
 [meta]
-config_version = 6
+config_version = 7
 
 [llm]
-default_provider = "zhipu"        # "openai", "zhipu", "deepseek", "openai-responses", "openrouter"
-default_model = "glm-5.3-flash"
-default_base_url = ""             # override the provider endpoint (e.g. a local server)
+default_model = "gpt-4o-mini"
+default_base_url = ""             # endpoint for OpenAI-compatible APIs (e.g. a local server)
 default_thinking_level = "low"    # "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
 tool_call_idle_timeout_seconds = 180
 request_timeout_seconds = 600
 
 [llm.auth]
-# Policy for OpenAI-/Anthropic-compatible endpoints.
+# Policy for OpenAI-compatible endpoints.
 # "auto" injects a placeholder key for local endpoints; "none" always does; "required" demands a real key.
-openai_compat = "auto"
-anthropic_compat = "auto"
+mode = "auto"
 
 [llm.tls]
-insecure_skip_verify = false      # allow self-signed certs on local providers
+insecure_skip_verify = false      # allow self-signed certs on local endpoints
 
 [llm.system_prompt]
 git_context = true
@@ -264,7 +258,7 @@ enabled = true                    # play audio when a task finishes, errors, or 
 volume = 0.5                      # 0.0 (muted) to 1.0 (full)
 ```
 
-The `ui.hidden_models` list trims the `/model` picker. Use a provider name (`"openrouter"`) to hide every model from that provider, or `"provider:model"` (`"openrouter:vendor/model"`) to hide a single model. Hidden models stay usable via config defaults or session resume — they're just removed from the picker.
+The `ui.hidden_models` list trims the `/model` picker by model ID. Hidden models stay usable via config defaults or session resume — they're just removed from the picker.
 
 ### Core tools
 
@@ -534,42 +528,24 @@ Skills are the main way to add reusable behaviors without bloating the default h
 
 ---
 
-## Providers and Models
+## Models and Endpoints
 
-Kon works with hosted models and local models exposed through an OpenAI-compatible `/v1` API.
+Kon talks to any OpenAI-compatible Chat Completions endpoint. There are no built-in providers or model catalogs: you point Kon at a `base_url` and a model ID, and at startup Kon discovers the endpoint's models via `GET {base_url}/models` for the `/model` picker and for per-model metadata (context window, output limit, vision/thinking support). Any model ID works with `--model` even if discovery is unavailable.
 
-Built-in provider support includes:
-
-- **OpenAI Responses / OpenAI-compatible endpoints**
-- **DeepSeek**
-- **OpenRouter**
-- **ZhiPu**
-
-Use `/model` in the TUI to switch between available configured models.
+Use `/model` in the TUI to switch between discovered models.
 
 ### API keys
 
-Providers are configured with API keys:
-
-- **OpenAI-compatible providers**: use `OPENAI_API_KEY` or provider-specific equivalents
-  - OpenAI/default: `OPENAI_API_KEY` only
-  - DeepSeek: `DEEPSEEK_API_KEY` first, then `OPENAI_API_KEY`
-  - OpenRouter: `OPENROUTER_API_KEY`
-  - ZhiPu/ZAI: `ZAI_API_KEY` first, then `OPENAI_API_KEY`
-
-You can also pass API-key credentials directly on launch:
+The API key comes from `--api-key` or `OPENAI_API_KEY`. The endpoint is selected with `--base-url` (or `[llm] default_base_url`, or the `KON_BASE_URL` environment variable).
 
 ```bash
-kon --provider openai --model some-model --api-key "$OPENAI_API_KEY"
-kon --provider deepseek --model deepseek-flash
-kon --provider openrouter --model vendor/model-name
+kon --model some-model --api-key "$OPENAI_API_KEY"
+kon --base-url https://api.example.com/v1 -m some-model
 ```
-
-Any OpenRouter model ID (e.g. `anthropic/claude-sonnet-4`) works with `--model` — OpenRouter's full catalog isn't duplicated in Kon's model list.
 
 ### Local models
 
-Kon works well with local models served through an OpenAI-compatible endpoint. For one-off launches, you can force unauthenticated local behavior with `--openai-compat-auth none` or `--anthropic-compat-auth none`. To make that persistent across sessions, set `[llm.auth] openai_compat = "auto"|"none"` and/or `anthropic_compat = "auto"|"none"` in `~/.config/kon/config.toml`.
+Kon works well with local models served through an OpenAI-compatible endpoint. For one-off launches, you can force unauthenticated local behavior with `--auth-mode none`. To make that persistent across sessions, set `[llm.auth] mode = "auto"|"none"` in `~/.config/kon/config.toml`.
 
 More notes, tested models, and examples live in [docs/local-models.md](docs/local-models.md).
 
@@ -619,9 +595,9 @@ KON_DEBUG_TIMING=/tmp/kon-timing.log kon
 19:57:40.113 + 3133.1ms first-text TextPart
 ```
 
-- `request-start` → `request-opened`: DNS, TCP/TLS setup, and the provider accepting the request.
+- `request-start` → `request-opened`: DNS, TCP/TLS setup, and the endpoint accepting the request.
 - `request-opened` → `first-think`: the model is reasoning. Lower `default_thinking_level` (or press `ctrl+t`) if you want a faster answer on simple prompts.
-- `request-opened` → `first-text` with no `first-think`: the provider is holding the response back before streaming.
+- `request-opened` → `first-text` with no `first-think`: the endpoint is holding the response back before streaming.
 
 ---
 

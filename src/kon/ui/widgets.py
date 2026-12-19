@@ -147,7 +147,6 @@ class InfoBar(Vertical):
         self._cwd = format_path(cwd)
         self._git_branch = get_git_branch(cwd)
         self._model = model
-        self._model_provider: str | None = None
         self._context_window = context_window or config.agent.default_context_window
         self._thinking_level = thinking_level or config.llm.default_thinking_level
         self._hide_thinking = hide_thinking
@@ -255,9 +254,7 @@ class InfoBar(Vertical):
         return result
 
     def _format_row2_right(self) -> Text:
-        parts = [
-            part for part in (self._model_provider, self._model, self._thinking_level) if part
-        ]
+        parts = [part for part in (self._model, self._thinking_level) if part]
         return Text(" • ".join(parts), style=config.ui.colors.subtle)
 
     def update_tokens(
@@ -292,9 +289,8 @@ class InfoBar(Vertical):
         self._context_tokens = context_tokens if context_tokens > 0 else None
         self._label_row1_right.update(self._format_row1_right())
 
-    def set_model(self, model: str, provider: str | None = None) -> None:
+    def set_model(self, model: str) -> None:
         self._model = model
-        self._model_provider = provider
         self._label_row2_right.update(self._format_row2_right())
 
     def set_git_branch(self, branch: str) -> None:

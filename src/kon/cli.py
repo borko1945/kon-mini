@@ -3,14 +3,12 @@ import asyncio
 
 from kon import config
 
-from .llm import PROVIDER_API_BY_NAME
 from .version import DISPLAY_VERSION
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Kon")
     parser.add_argument("--model", "-m", help="Model to use")
-    parser.add_argument("--provider", choices=sorted(PROVIDER_API_BY_NAME), help="Provider to use")
     parser.add_argument(
         "--prompt",
         "-p",
@@ -23,19 +21,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-key", "-k", help="API key")
     parser.add_argument("--base-url", "-u", help="Base URL for API")
     parser.add_argument(
-        "--openai-compat-auth",
+        "--auth-mode",
         choices=("auto", "required", "none"),
         help="Auth mode for OpenAI-compatible endpoints",
     )
     parser.add_argument(
-        "--anthropic-compat-auth",
-        choices=("auto", "required", "none"),
-        help="Auth mode for Anthropic-compatible endpoints",
-    )
-    parser.add_argument(
         "--insecure-skip-verify",
         action="store_true",
-        help="Skip TLS verification (e.g. self-signed certs on local providers)",
+        help="Skip TLS verification (e.g. self-signed certs on local endpoints)",
     )
     parser.add_argument(
         "--continue",
@@ -92,11 +85,9 @@ def main() -> None:
                 run_headless(
                     prompt_arg=args.prompt,
                     model=args.model,
-                    provider=args.provider,
                     api_key=args.api_key,
                     base_url=args.base_url,
-                    openai_compat_auth_mode=args.openai_compat_auth,
-                    anthropic_compat_auth_mode=args.anthropic_compat_auth,
+                    auth_mode=args.auth_mode,
                     extra_tools=extra_tools,
                 )
             )

@@ -1,11 +1,11 @@
 [meta]
-config_version = 6
+config_version = 7
 
 [llm]
-default_provider = "zhipu" # "zhipu", "deepseek", "openrouter", "openai-responses"
-default_model = "glm-5.3-flash"
-# Optional API base URL override for the selected provider or local/self-hosted endpoint.
-# Leave empty to use the provider's default URL.
+default_model = "gpt-4o-mini"
+# Optional API base URL override for the endpoint serving the default model
+# (e.g. a local/self-hosted OpenAI-compatible server).
+# Leave empty to use $KON_BASE_URL, or the OpenAI SDK default when that is unset.
 default_base_url = ""
 default_thinking_level = "low"
 # Abort a tool call if it stays idle for this long during a turn.
@@ -16,12 +16,11 @@ tool_call_idle_timeout_seconds = 180
 request_timeout_seconds = 600
 
 [llm.auth]
-# Auth policy for OpenAI-compatible and Anthropic-compatible endpoints.
+# Auth policy for OpenAI-compatible endpoints.
 # "auto" injects a placeholder key for local/self-hosted endpoints when no key is set.
 # "required" keeps strict API key requirements.
-# "none" always injects a placeholder key for that protocol family.
-openai_compat = "auto" # "auto", "required", or "none"
-anthropic_compat = "auto" # "auto", "required", or "none"
+# "none" always injects a placeholder key.
+mode = "auto" # "auto", "required", or "none"
 
 [llm.tls]
 # Skip TLS verification for LLM HTTP requests. Enables self-signed certs
@@ -72,8 +71,7 @@ collapse_thinking = true
 # Show the list of keyboard shortcuts in the welcome section on launch.
 # Set to false to hide the shortcuts panel.
 show_welcome_shortcuts = true
-# Hide models from the /model picker. Use a provider name ("openrouter")
-# to hide all its models, or "provider:model" to hide a specific model.
+# Hide models from the /model picker by model ID.
 # Hidden models remain usable via config defaults or session resume.
 hidden_models = []
 
@@ -90,9 +88,9 @@ enabled = false
 # Audio playback volume from 0.0 (muted) to 1.0 (full volume).
 volume = 0.5
 
-# Example: DeepSeek provider
-# export DEEPSEEK_API_KEY="sk-your-api-key"
+# Example: any OpenAI-compatible endpoint
+# export OPENAI_API_KEY="sk-your-api-key"
 #
 # Then set in [llm]:
-# default_provider = "deepseek"
-# default_model = "deepseek-flash"
+# default_model = "your-model-id"
+# default_base_url = "https://your-endpoint.example.com/v1"

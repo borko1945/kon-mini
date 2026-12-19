@@ -4,7 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-- No changes yet.
+### Added
+
+- Models are discovered at startup from the endpoint's `GET {base_url}/models` listing, so the `/model` picker and per-model context/output limits come from the server instead of a built-in catalog.
+
+### Changed
+
+- Removed provider-specific support (DeepSeek, OpenRouter, ZhiPu/ZAI, OpenAI Responses, Anthropic compatibility). Kon now uses a single OpenAI-compatible Chat Completions client identified by `base_url` + model, with `OPENAI_API_KEY` and a unified `[llm.auth] mode`. The `--provider`, `--openai-compat-auth`, and `--anthropic-compat-auth` flags are replaced by `--auth-mode`; configs are migrated to `config_version = 7`.
 
 ## 0.4.3 - 2026-09-21
 

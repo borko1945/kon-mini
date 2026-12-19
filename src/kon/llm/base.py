@@ -25,18 +25,6 @@ DEFAULT_THINKING_LEVELS: list[str] = [
 LOCAL_API_KEY_PLACEHOLDER = "kon-local"
 AuthMode = Literal["auto", "required", "none"]
 
-ENV_API_KEY_MAP: dict[str, str] = {
-    "openai": "OPENAI_API_KEY",
-    "google": "GEMINI_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-    "openrouter": "OPENROUTER_API_KEY",
-}
-
-
-def get_env_api_key(provider: str) -> str | None:
-    env_var = ENV_API_KEY_MAP.get(provider)
-    return os.environ.get(env_var) if env_var else None
-
 
 def is_local_base_url(base_url: str | None) -> bool:
     if not base_url:
@@ -73,7 +61,7 @@ def make_http_client() -> httpx.AsyncClient | None:
 def resolve_api_key(
     explicit_api_key: str | None,
     *,
-    env_vars: list[str] | tuple[str, ...] = (),
+    env_vars: list[str] | tuple[str, ...] = ("OPENAI_API_KEY",),
     base_url: str | None = None,
     auth_mode: AuthMode = "required",
 ) -> str | None:
@@ -101,10 +89,8 @@ class ProviderConfig:
     max_tokens: int = 8192
     temperature: float | None = None
     thinking_level: str = "high"
-    provider: str | None = None
     session_id: str | None = None
-    openai_compat_auth_mode: AuthMode = "auto"
-    anthropic_compat_auth_mode: AuthMode = "auto"
+    auth_mode: AuthMode = "auto"
 
 
 class LLMStream(AsyncIterator["StreamPart"]):

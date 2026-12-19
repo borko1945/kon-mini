@@ -2,6 +2,7 @@ import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
+from urllib.parse import urlparse
 
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, RateLimitError
 from openai.types.chat import (
@@ -41,10 +42,20 @@ from ..base import (
     make_http_client,
     resolve_api_key,
 )
-from .openai_compat import supports_developer_role
 from .sanitize import sanitize_surrogates
 
-# Reasoning effort maps for providers with restricted effort vocabularies.
+
+def _supports_developer_role(base_url: str | None) -> bool:
+    # Only OpenAI's own API (or the SDK default, when no base URL is set)
+    # accepts the "developer" role; other OpenAI-compatible endpoints
+    # generally expect "system".
+    if not base_url:
+        return True
+    hostname = urlparse(base_url if "://" in base_url else f"https://{base_url}").hostname
+    return hostname is not None and hostname.lower() == "api.openai.com"
+
+
+# Reasoning effort maps for endpoints with restricted effort vocabularies.
 _EFFORT_MAP_LOW_HIGH_MAX: dict[str, str] = {
     "minimal": "low",
     "low": "low",
@@ -68,65 +79,54 @@ _EFFORT_MAP_DEEPSEEK: dict[str, str] = {
     "max": "max",
     "ultra": "max",
 }
+# Efforts the OpenAI Chat Completions API itself accepts.
+_OPENAI_EFFORTS = {"minimal", "low", "medium", "high"}
 
 
 @dataclass
-class OpenAICompletionsCompat:
-    supports_store: bool = True
-    supports_developer_role: bool = True
+class _Compat:
+    # ``store`` is an OpenAI-only field; other endpoints may reject it.
+    supports_store: bool = False
     supports_reasoning_effort: bool = True
-    max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_completion_tokens"
-    thinking_format: Literal["openai", "zai", "deepseek", "qwen", "llama_gemma"] = "openai"
-    # Per-model reasoning effort map. When set, the provider maps Kon's thinking
-    # levels to the model's effort vocabulary (e.g. "xhigh" -> "max").
+    thinking_format: Literal["openai", "zai", "deepseek", "llama_gemma"] = "openai"
+    # When set, map Kon's thinking levels onto this endpoint's vocabulary.
     reasoning_effort_map: dict[str, str] = field(default_factory=dict)
 
 
-def _detect_compat(provider: str, base_url: str, model: str = "") -> OpenAICompletionsCompat:
-    normalized_provider = provider.lower()
-    normalized_base_url = base_url.lower()
+def _hostname(base_url: str | None) -> str | None:
+    if not base_url:
+        return None
+    parsed = urlparse(base_url if "://" in base_url else f"https://{base_url}")
+    return parsed.hostname.lower() if parsed.hostname else None
+
+
+def _detect_compat(base_url: str | None, model: str = "") -> _Compat:
+    host = _hostname(base_url)
     normalized_model = model.lower()
-    is_zai = (
-        normalized_provider == "zai"
-        or normalized_provider == "zhipu"
-        or "api.z.ai" in normalized_base_url
-    )
-    is_deepseek = normalized_provider == "deepseek" or "api.deepseek.com" in normalized_base_url
 
-    if is_zai:
-        reasoning_effort_map: dict[str, str] = {}
+    if host == "api.z.ai" or (host is not None and host.endswith(".z.ai")):
+        effort_map: dict[str, str] = {}
         if "glm-5.3" in normalized_model:
-            reasoning_effort_map = dict(_EFFORT_MAP_LOW_HIGH_MAX)
+            effort_map = dict(_EFFORT_MAP_LOW_HIGH_MAX)
         elif "glm-5.2" in normalized_model:
-            reasoning_effort_map = dict(_EFFORT_MAP_HIGH_MAX)
-
-        return OpenAICompletionsCompat(
-            supports_store=False,
-            supports_developer_role=False,
-            supports_reasoning_effort=False,
-            thinking_format="zai",
-            reasoning_effort_map=reasoning_effort_map,
+            effort_map = dict(_EFFORT_MAP_HIGH_MAX)
+        return _Compat(
+            supports_reasoning_effort=False, thinking_format="zai", reasoning_effort_map=effort_map
         )
 
-    if is_deepseek:
-        return OpenAICompletionsCompat(
-            supports_store=False,
-            supports_developer_role=False,
+    if host == "api.deepseek.com" or (host is not None and host.endswith(".deepseek.com")):
+        return _Compat(
             supports_reasoning_effort=False,
             thinking_format="deepseek",
             reasoning_effort_map=dict(_EFFORT_MAP_DEEPSEEK),
         )
 
     if is_local_base_url(base_url) and "gemma" in normalized_model:
-        return OpenAICompletionsCompat(
-            supports_developer_role=supports_developer_role(provider, base_url),
-            supports_reasoning_effort=False,
-            thinking_format="llama_gemma",
-        )
+        return _Compat(supports_reasoning_effort=False, thinking_format="llama_gemma")
 
-    return OpenAICompletionsCompat(
-        supports_developer_role=supports_developer_role(provider, base_url)
-    )
+    # Only OpenAI's own API (or the SDK default, when no base URL is set)
+    # needs ``store``; omitting it elsewhere keeps strict servers happy.
+    return _Compat(supports_store=host in (None, "api.openai.com"))
 
 
 class OpenAICompletionsProvider(BaseProvider):
@@ -137,18 +137,12 @@ class OpenAICompletionsProvider(BaseProvider):
         super().__init__(config)
 
         api_key = resolve_api_key(
-            config.api_key,
-            env_vars=self._env_vars_for_provider(config),
-            base_url=config.base_url,
-            auth_mode=config.openai_compat_auth_mode,
+            config.api_key, base_url=config.base_url, auth_mode=config.auth_mode
         )
         if not api_key:
-            provider_name = config.provider or self.name
             raise ValueError(
-                f"No API key found for {provider_name}. "
-                "Set OPENAI_API_KEY, DEEPSEEK_API_KEY, ZAI_API_KEY, or OPENROUTER_API_KEY "
-                "environment variable, "
-                'or configure llm.auth.openai_compat = "auto"/"none" for local endpoints.'
+                "No API key found. Set OPENAI_API_KEY, pass --api-key, "
+                'or configure llm.auth.mode = "auto"/"none" for local endpoints.'
             )
         self._client = AsyncOpenAI(
             api_key=api_key,
@@ -156,23 +150,9 @@ class OpenAICompletionsProvider(BaseProvider):
             timeout=kon_config.llm.request_timeout_seconds,
             http_client=make_http_client(),
         )
-        self._compat = _detect_compat(
-            config.provider or "", config.base_url or "", config.model or ""
-        )
-
-    @staticmethod
-    def _env_vars_for_provider(config: ProviderConfig) -> tuple[str, ...]:
-        provider = (config.provider or "").lower()
-        base_url = (config.base_url or "").lower()
-
-        if provider == "deepseek" or "api.deepseek.com" in base_url:
-            return ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
-        if provider == "openrouter" or "openrouter.ai" in base_url:
-            return ("OPENROUTER_API_KEY",)
-        if provider in {"zai", "zhipu"} or "api.z.ai" in base_url:
-            return ("ZAI_API_KEY", "OPENAI_API_KEY")
-
-        return ("OPENAI_API_KEY",)
+        # Compat is derived from the live config on each stream (see
+        # _stream_impl), not cached here, so model switches that reuse
+        # this provider pick up the new model's thinking format.
 
     async def _stream_impl(
         self,
@@ -183,7 +163,7 @@ class OpenAICompletionsProvider(BaseProvider):
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> LLMStream:
-        compat = self._compat
+        compat = _detect_compat(self.config.base_url, self.config.model)
         openai_messages = self._convert_messages(messages, system_prompt, compat)
         openai_tools = self._convert_tools(tools) if tools else None
 
@@ -204,35 +184,34 @@ class OpenAICompletionsProvider(BaseProvider):
             create_kwargs["temperature"] = temp
 
         if max_tok is not None:
-            if compat.max_tokens_field == "max_tokens":
-                create_kwargs["max_tokens"] = max_tok
-            else:
-                create_kwargs["max_completion_tokens"] = max_tok
+            create_kwargs["max_completion_tokens"] = max_tok
 
         if openai_tools:
             create_kwargs["tools"] = openai_tools
 
-        # Thinking format varies by provider
         thinking_level = self.config.thinking_level
         extra_body: dict[str, Any] = {}
         if compat.thinking_format == "zai":
             if thinking_level and thinking_level != "none":
                 extra_body["thinking"] = {"type": "enabled"}
-                if compat.reasoning_effort_map:
-                    mapped_effort = compat.reasoning_effort_map.get(thinking_level)
-                    if mapped_effort:
-                        create_kwargs["reasoning_effort"] = mapped_effort
+                mapped = compat.reasoning_effort_map.get(thinking_level)
+                if mapped:
+                    create_kwargs["reasoning_effort"] = mapped
         elif compat.thinking_format == "deepseek":
             thinking_enabled = bool(thinking_level and thinking_level != "none")
             extra_body["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
             if thinking_enabled:
-                mapped_effort = compat.reasoning_effort_map.get(thinking_level)
-                if mapped_effort:
-                    create_kwargs["reasoning_effort"] = mapped_effort
-        elif compat.thinking_format in {"qwen", "llama_gemma"}:
+                mapped = compat.reasoning_effort_map.get(thinking_level)
+                if mapped:
+                    create_kwargs["reasoning_effort"] = mapped
+        elif compat.thinking_format == "llama_gemma":
             extra_body["enable_thinking"] = bool(thinking_level and thinking_level != "none")
         elif compat.supports_reasoning_effort and thinking_level and thinking_level != "none":
-            create_kwargs["reasoning_effort"] = thinking_level
+            # Clamp to the vocabulary OpenAI-compatible endpoints accept;
+            # "xhigh" is Kon's level above OpenAI's "high".
+            create_kwargs["reasoning_effort"] = (
+                thinking_level if thinking_level in _OPENAI_EFFORTS else "high"
+            )
 
         if extra_body:
             create_kwargs["extra_body"] = extra_body
@@ -315,23 +294,20 @@ class OpenAICompletionsProvider(BaseProvider):
             yield StreamError(error=format_error(e))
 
     def _convert_messages(
-        self,
-        messages: list[Message],
-        system_prompt: str | None,
-        compat: OpenAICompletionsCompat | None = None,
+        self, messages: list[Message], system_prompt: str | None, compat: _Compat | None = None
     ) -> list[ChatCompletionMessageParam]:
         result: list[ChatCompletionMessageParam] = []
 
         if system_prompt:
-            role = "developer" if (compat and compat.supports_developer_role) else "system"
+            role = "developer" if _supports_developer_role(self.config.base_url) else "system"
             prompt_content = sanitize_surrogates(system_prompt)
             if (
-                compat
+                compat is not None
                 and compat.thinking_format == "llama_gemma"
                 and self.config.thinking_level != "none"
-                and not prompt_content.startswith("<|think|>")
+                and not prompt_content.startswith("< |think|>")
             ):
-                prompt_content = "<|think|>" + prompt_content
+                prompt_content = "< |think|>" + prompt_content
             result.append(
                 cast(ChatCompletionMessageParam, {"role": role, "content": prompt_content})
             )

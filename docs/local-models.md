@@ -38,9 +38,9 @@ On this machine, that setup generates at roughly 30 tokens per second.
 Then start Kon for a one-off local session:
 
 ```bash
-kon --model unsloth/Qwen3.5-27B-GGUF --provider openai \
+kon --model unsloth/Qwen3.5-27B-GGUF \
   --base-url http://localhost:5000/v1 \
-  --openai-compat-auth none
+  --auth-mode none
 ```
 
 Run Gemma 4 26B A4B on the same machine using llama-server:
@@ -62,23 +62,22 @@ Run Gemma 4 26B A4B on the same machine using llama-server:
 Then start Kon against that local server:
 
 ```bash
-kon --model unsloth/gemma-4-26B-A4B-it-GGUF --provider openai \
+kon --model unsloth/gemma-4-26B-A4B-it-GGUF \
   --base-url http://localhost:5000/v1 \
-  --openai-compat-auth none
+  --auth-mode none
 ```
 
-To avoid passing provider, model, and auth flags every time you start Kon, you can define your local setup in `~/.config/kon/config.toml`. This also allows you to tune compaction to trigger at a specific point relative to your model's context window.
+To avoid passing model, base URL, and auth flags every time you start Kon, you can define your local setup in `~/.config/kon/config.toml`. This also allows you to tune compaction to trigger at a specific point relative to your model's context window.
 
 If this is your default setup, put it in `~/.config/kon/config.toml` instead:
 
 ```toml
 [llm]
-default_provider = "openai"
 default_model = "unsloth/gemma-4-26B-A4B-it-GGUF"
 default_base_url = "http://localhost:5000/v1"
 
 [llm.auth]
-openai_compat = "none" # or "auto"
+mode = "none" # or "auto"
 
 [compaction]
 # Set this close to your model's context size (e.g., 30000 for a 32k window)

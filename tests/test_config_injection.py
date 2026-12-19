@@ -18,7 +18,6 @@ from kon import (
 def test_config_proxy_delegates_to_get_config():
     """Test that the module-level config proxy delegates to get_config()."""
     cfg = get_config()
-    assert config.llm.default_provider == cfg.llm.default_provider
     assert config.llm.default_model == cfg.llm.default_model
     assert config.ui.colors.dim == cfg.ui.colors.dim
 
@@ -27,7 +26,7 @@ def test_set_config_injects_custom_config():
     """Test that set_config() allows injecting a custom config."""
     original_model = config.llm.default_model
 
-    custom_data = {"llm": {"default_provider": "openai", "default_model": "test-model-123"}}
+    custom_data = {"llm": {"default_model": "test-model-123"}}
     custom_config = Config(custom_data)
     set_config(custom_config)
 

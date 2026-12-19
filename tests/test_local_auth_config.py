@@ -10,8 +10,7 @@ def test_default_local_auth_modes_are_auto(tmp_path, monkeypatch):
     reset_config()
     cfg = get_config()
 
-    assert cfg.llm.auth.openai_compat == "auto"
-    assert cfg.llm.auth.anthropic_compat == "auto"
+    assert cfg.llm.auth.mode == "auto"
 
 
 def test_local_auth_modes_can_be_overridden(tmp_path, monkeypatch):
@@ -24,7 +23,6 @@ def test_local_auth_modes_can_be_overridden(tmp_path, monkeypatch):
 config_version = 4
 
 [llm]
-default_provider = "openai"
 default_model = "test-model"
 default_thinking_level = "high"
 
@@ -63,5 +61,6 @@ mode = "prompt"
     reset_config()
     cfg = get_config()
 
-    assert cfg.llm.auth.openai_compat == "required"
-    assert cfg.llm.auth.anthropic_compat == "none"
+    # The v4 openai_compat value migrates to the single auth mode; the
+    # Anthropic-specific setting is dropped.
+    assert cfg.llm.auth.mode == "required"

@@ -111,7 +111,7 @@ def test_round_trip_all_entry_types(tmp_path, monkeypatch):
     # Add various entry types
     msg_id = session.append_message(UserMessage(content="Test message"))
     session.append_thinking_level_change("high")
-    session.append_model_change("openai", "gpt-4")
+    session.append_model_change("gpt-4", "https://api.example.com/v1")
     session.append_compaction(
         summary="Compacted session",
         first_kept_entry_id=msg_id,
@@ -139,8 +139,8 @@ def test_round_trip_all_entry_types(tmp_path, monkeypatch):
     assert isinstance(entries[1], ThinkingLevelChangeEntry)
     assert entries[1].thinking_level == "high"
     assert isinstance(entries[2], ModelChangeEntry)
-    assert entries[2].provider == "openai"
     assert entries[2].model_id == "gpt-4"
+    assert entries[2].base_url == "https://api.example.com/v1"
     assert isinstance(entries[3], CompactionEntry)
     assert entries[3].summary == "Compacted session"
     assert entries[3].tokens_before == 1000
@@ -184,16 +184,19 @@ def test_round_trip_session_properties(tmp_path, monkeypatch):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
 
     session = Session.create(
-        "/test/project", provider="anthropic", model_id="claude-3-opus", thinking_level="high"
+        "/test/project",
+        model_id="claude-3-opus",
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
     )
 
     # Check initial values
-    assert session.model == ("anthropic", "claude-3-opus", None)
+    assert session.model == ("claude-3-opus", "https://api.example.com/v1")
     assert session.thinking_level == "high"
     assert session.name is None
 
     # Change values
-    session.set_model("openai", "gpt-4")
+    session.set_model("gpt-4", "https://api.example.com/v1")
     session.set_thinking_level("low")
     session.append_session_info("Test Session")
 
@@ -205,7 +208,7 @@ def test_round_trip_session_properties(tmp_path, monkeypatch):
     assert session.session_file is not None
     loaded_session = Session.load(session.session_file)
 
-    assert loaded_session.model == ("openai", "gpt-4", None)
+    assert loaded_session.model == ("gpt-4", "https://api.example.com/v1")
     assert loaded_session.thinking_level == "low"
     assert loaded_session.name == "Test Session"
 
@@ -450,15 +453,15 @@ def test_round_trip_session_info_property(tmp_path, monkeypatch):
 def test_round_trip_model_property_changes(tmp_path, monkeypatch):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
 
-    session = Session.create("/test/project", provider="openai", model_id="gpt-3.5")
+    session = Session.create("/test/project", model_id="gpt-3.5")
 
-    assert session.model == ("openai", "gpt-3.5", None)
+    assert session.model == ("gpt-3.5", None)
 
-    session.set_model("anthropic", "claude-3")
-    assert session.model == ("anthropic", "claude-3", None)
+    session.set_model("claude-3", "https://api.example.com/v1")
+    assert session.model == ("claude-3", "https://api.example.com/v1")
 
-    session.set_model("google", "gemini-pro")
-    assert session.model == ("google", "gemini-pro", None)
+    session.set_model("gemini-pro", "https://api.example.com/v2")
+    assert session.model == ("gemini-pro", "https://api.example.com/v2")
 
     # Add assistant message to trigger persistence
     session.append_message(AssistantMessage(content=[TextContent(text="Response")]))
@@ -466,21 +469,21 @@ def test_round_trip_model_property_changes(tmp_path, monkeypatch):
     # Load and verify latest model
     assert session.session_file is not None
     loaded_session = Session.load(session.session_file)
-    assert loaded_session.model == ("google", "gemini-pro", None)
+    assert loaded_session.model == ("gemini-pro", "https://api.example.com/v2")
 
 
 def test_round_trip_model_base_url_persistence(tmp_path, monkeypatch):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
 
-    session = Session.create("/test/project", provider="openai", model_id="gpt-3.5")
-    session.append_model_change("openai", "custom-model", "http://localhost:8080/v1")
+    session = Session.create("/test/project", model_id="gpt-3.5")
+    session.append_model_change("custom-model", "http://localhost:8080/v1")
     session.append_message(AssistantMessage(content=[TextContent(text="Response")]))
 
-    assert session.model == ("openai", "custom-model", "http://localhost:8080/v1")
+    assert session.model == ("custom-model", "http://localhost:8080/v1")
 
     assert session.session_file is not None
     loaded_session = Session.load(session.session_file)
-    assert loaded_session.model == ("openai", "custom-model", "http://localhost:8080/v1")
+    assert loaded_session.model == ("custom-model", "http://localhost:8080/v1")
 
 
 def test_get_last_assistant_text_ignores_thinking_and_tools():
@@ -605,14 +608,14 @@ def test_continue_recent_uses_system_prompt_for_new_session(tmp_path, monkeypatc
 
     session = Session.continue_recent(
         "/test/project",
-        provider="openai",
         model_id="gpt-4",
+        base_url="https://api.example.com/v1",
         thinking_level="high",
         system_prompt="persisted system prompt",
     )
 
     assert session.system_prompt == "persisted system prompt"
-    assert session.model == ("openai", "gpt-4", None)
+    assert session.model == ("gpt-4", "https://api.example.com/v1")
     assert session.thinking_level == "high"
 
 

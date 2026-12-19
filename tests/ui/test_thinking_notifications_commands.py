@@ -98,7 +98,6 @@ class FakeCommands(CommandsMixin):
         self._runtime = ConversationRuntime(
             cwd=".",
             model="fake-model",
-            model_provider="fake",
             api_key=None,
             base_url=None,
             thinking_level=self._thinking_level,

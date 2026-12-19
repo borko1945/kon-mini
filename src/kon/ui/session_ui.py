@@ -29,8 +29,7 @@ class SessionUIMixin:
     _current_block_type: str | None
     _api_key: str | None
     _tools: list[BaseTool]
-    _openai_compat_auth_mode: Any
-    _anthropic_compat_auth_mode: Any
+    _auth_mode: Any
     _runtime: ConversationRuntime
 
     # Methods from App - declared for type checking
@@ -217,8 +216,8 @@ class SessionUIMixin:
 
         model_info = session.model
         if model_info:
-            provider, model_id, _ = model_info
-            info_bar.set_model(model_id, provider)
+            model_id, _base_url = model_info
+            info_bar.set_model(model_id)
 
         info_bar.set_thinking_level(self._runtime.thinking_level)
 

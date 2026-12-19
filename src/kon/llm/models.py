@@ -1,106 +1,22 @@
-"""
-Manually maintained model catalog.
+"""Model metadata discovered from an OpenAI-compatible endpoint.
 
-Add models here as needed. Each model defines its capabilities,
-API type, and any special handling (e.g., vision fallback model).
+Kon has no built-in provider catalog: models are learned from the
+endpoint's ``/models`` listing (see :mod:`kon.llm.discovery`) and are
+described solely by the model id, the base URL they were discovered
+from, and whatever capabilities the endpoint reported.
 """
-# TODO: should use something like https://github.com/anomalyco/models.dev in future
 
 from dataclasses import dataclass
-from enum import Enum
 
 DEFAULT_MAX_TOKENS = 16384
 
 
-class ApiType(Enum):
-    OPENAI_COMPLETIONS = "openai-completions"
-    OPENAI_RESPONSES = "openai-responses"
-
-
 @dataclass
 class Model:
-    id: str  # Model ID (e.g., "glm-5.3", "deepseek-flash")
-    provider: str  # "openai", "zhipu", "deepseek"
-    api: ApiType  # Which API format to use
-    base_url: str  # API endpoint
+    id: str  # Model ID as reported by the endpoint (e.g., "gpt-4o-mini")
+    base_url: str  # API endpoint the model was discovered from
     max_tokens: int  # Max output tokens
     supports_images: bool  # Native vision support
     supports_thinking: bool  # Reasoning/thinking support
     context_window: int | None = None  # Max context (None = use config default)
     vision_model: str | None = None  # Fallback vision model if no native support
-
-
-MODELS: dict[str, Model] = {
-    # ZhiPu models
-    "glm-5.3": Model(
-        id="glm-5.3",
-        provider="zhipu",
-        api=ApiType.OPENAI_COMPLETIONS,
-        base_url="https://api.z.ai/api/coding/paas/v4",
-        max_tokens=131072,
-        supports_images=False,
-        supports_thinking=True,
-        context_window=1000000,
-    ),
-    "glm-5.3-flash": Model(
-        id="glm-5.3-flash",
-        provider="zhipu",
-        api=ApiType.OPENAI_COMPLETIONS,
-        base_url="https://api.z.ai/api/coding/paas/v4",
-        max_tokens=131072,
-        supports_images=True,
-        supports_thinking=True,
-        context_window=1000000,
-    ),
-    # DeepSeek models (OpenAI-compatible Chat Completions API)
-    "deepseek-flash": Model(
-        id="deepseek-flash",
-        provider="deepseek",
-        api=ApiType.OPENAI_COMPLETIONS,
-        base_url="https://api.deepseek.com",
-        max_tokens=384000,
-        supports_images=True,
-        supports_thinking=True,
-        context_window=1000000,
-    ),
-    "deepseek-v4-pro": Model(
-        id="deepseek-v4-pro",
-        provider="deepseek",
-        api=ApiType.OPENAI_COMPLETIONS,
-        base_url="https://api.deepseek.com",
-        max_tokens=384000,
-        supports_images=False,
-        supports_thinking=True,
-        context_window=1000000,
-    ),
-}
-
-
-def get_model(model_id: str, provider: str | None = None) -> Model | None:
-    if provider:
-        for model in MODELS.values():
-            if model.id == model_id and model.provider == provider:
-                return model
-
-    direct = MODELS.get(model_id)
-    if direct:
-        return direct
-
-    for model in MODELS.values():
-        if model.id == model_id:
-            return model
-
-    return None
-
-
-def get_all_models() -> list[Model]:
-    return list(MODELS.values())
-
-
-def get_models_by_provider(provider: str) -> list[Model]:
-    return [m for m in MODELS.values() if m.provider == provider]
-
-
-def get_max_tokens(model_id: str) -> int:
-    model = MODELS.get(model_id)
-    return model.max_tokens if model else DEFAULT_MAX_TOKENS

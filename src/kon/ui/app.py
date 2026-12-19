@@ -112,40 +112,26 @@ class Kon(
         self,
         cwd: str | None = None,
         model: str | None = None,
-        provider: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
         resume_session: str | None = None,
         continue_recent: bool = False,
         thinking_level: str | None = None,
         extra_tools: list[str] | None = None,
-        openai_compat_auth_mode: AuthMode | None = None,
-        anthropic_compat_auth_mode: AuthMode | None = None,
+        auth_mode: AuthMode | None = None,
     ):
         super().__init__()
         self.theme = self._resolve_ansi_theme()
         self._cwd = cwd or os.getcwd()
         initial_model = model or config.llm.default_model
-        initial_model_provider = (
-            provider
-            if provider is not None
-            else (config.llm.default_provider if model is None else None)
-        )
         self._api_key = api_key
-        # The config's default_base_url is applied inside the runtime for the
-        # default provider only; passing it here would misroute explicitly
-        # selected models from other providers (e.g. openrouter) to the
-        # default provider's host.
+        # The runtime applies config's default_base_url (then KON_BASE_URL)
+        # for every model, including an explicitly passed --model.
         self._base_url = base_url or None
         self._resume_session = resume_session
         self._continue_recent = continue_recent
         initial_thinking_level = thinking_level or config.llm.default_thinking_level
-        self._openai_compat_auth_mode: AuthMode = (
-            openai_compat_auth_mode or config.llm.auth.openai_compat
-        )
-        self._anthropic_compat_auth_mode: AuthMode = (
-            anthropic_compat_auth_mode or config.llm.auth.anthropic_compat
-        )
+        self._auth_mode: AuthMode = auth_mode or config.llm.auth.mode
         self._is_running = False
         self._last_ctrl_c_time = 0.0
         self._last_ctrl_d_time = 0.0
@@ -192,13 +178,11 @@ class Kon(
         self._runtime = ConversationRuntime(
             cwd=self._cwd,
             model=initial_model,
-            model_provider=initial_model_provider,
             api_key=self._api_key,
             base_url=self._base_url,
             thinking_level=initial_thinking_level,
             tools=self._tools,
-            openai_compat_auth_mode=self._openai_compat_auth_mode,
-            anthropic_compat_auth_mode=self._anthropic_compat_auth_mode,
+            auth_mode=self._auth_mode,
         )
 
     def compose(self) -> ComposeResult:
@@ -228,14 +212,6 @@ class Kon(
     @_model.setter
     def _model(self, value: str) -> None:
         self._runtime.model = value
-
-    @property
-    def _model_provider(self) -> str | None:
-        return self._runtime.model_provider
-
-    @_model_provider.setter
-    def _model_provider(self, value: str | None) -> None:
-        self._runtime.model_provider = value
 
     @property
     def _thinking_level(self) -> str:
@@ -431,7 +407,7 @@ class Kon(
         self._flush_launch_warnings(chat)
 
         info_bar = self.query_one("#info-bar", InfoBar)
-        info_bar.set_model(self._runtime.model, self._runtime.model_provider)
+        info_bar.set_model(self._runtime.model)
         info_bar.set_thinking_level(self._runtime.thinking_level)
 
         if (

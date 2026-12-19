@@ -3,114 +3,56 @@ from typing import Any, cast
 import pytest
 
 from kon.llm.base import ProviderConfig, is_local_base_url, resolve_api_key
-from kon.llm.providers.openai_compat import supports_developer_role
-from kon.llm.providers.openai_completions import OpenAICompletionsProvider, _detect_compat
-from kon.llm.providers.openai_responses import OpenAIResponsesProvider
+from kon.llm.providers.openai_completions import (
+    OpenAICompletionsProvider,
+    _detect_compat,
+    _supports_developer_role,
+)
 
 
 def test_supports_developer_role_for_openai_api() -> None:
-    assert supports_developer_role("openai", "https://api.openai.com/v1") is True
+    assert _supports_developer_role("https://api.openai.com/v1") is True
+
+
+def test_supports_developer_role_defaults_to_openai_when_unset() -> None:
+    assert _supports_developer_role(None) is True
 
 
 def test_supports_developer_role_for_local_openai_compatible_api() -> None:
-    assert supports_developer_role("openai", "http://127.0.0.1:1234/v1") is False
+    assert _supports_developer_role("http://127.0.0.1:1234/v1") is False
 
 
-def test_supports_developer_role_for_zhipu() -> None:
-    assert supports_developer_role("zhipu", "https://api.z.ai/api/coding/paas/v4") is False
+def test_supports_developer_role_for_other_hosts() -> None:
+    assert _supports_developer_role("https://api.example.com/v1") is False
 
 
-def test_detect_compat_disables_developer_role_for_local_api() -> None:
-    compat = _detect_compat("openai", "http://127.0.0.1:1234/v1")
-
-    assert compat.supports_developer_role is False
-    assert compat.supports_reasoning_effort is True
-
-
-def test_detect_compat_maps_glm_5_3_reasoning_effort() -> None:
-    compat = _detect_compat("zhipu", "https://api.z.ai/api/coding/paas/v4", "glm-5.3-flash")
-
-    assert compat.thinking_format == "zai"
-    assert compat.reasoning_effort_map == {
-        "minimal": "low",
-        "low": "low",
-        "medium": "high",
-        "high": "high",
-        "xhigh": "max",
-    }
-
-
-def test_detect_compat_maps_deepseek_reasoning_effort() -> None:
-    compat = _detect_compat("deepseek", "https://api.deepseek.com", "deepseek-flash")
-
-    assert compat.thinking_format == "deepseek"
-    assert compat.reasoning_effort_map == {
-        "minimal": "low",
-        "low": "low",
-        "medium": "high",
-        "high": "high",
-        "xhigh": "high",
-        "max": "max",
-        "ultra": "max",
-    }
-
-
-def test_detect_compat_uses_llama_gemma_for_local_gemma_models() -> None:
-    compat = _detect_compat(
-        "openai", "http://127.0.0.1:1234/v1", "unsloth/gemma-4-26B-A4B-it-GGUF"
-    )
-
-    assert compat.supports_developer_role is False
-    assert compat.supports_reasoning_effort is False
-    assert compat.thinking_format == "llama_gemma"
-
-
-def test_openai_completions_prefixes_think_token_for_local_gemma() -> None:
+def test_openai_completions_uses_system_for_local_api() -> None:
     provider = OpenAICompletionsProvider(
         ProviderConfig(
             api_key="test-key",
             base_url="http://127.0.0.1:1234/v1",
-            model="unsloth/gemma-4-26B-A4B-it-GGUF",
-            provider="openai",
+            model="some-model",
             thinking_level="medium",
         )
     )
 
-    messages = provider._convert_messages([], "You are helpful", provider._compat)
-
-    assert messages[0]["role"] == "system"
-    assert messages[0]["content"] == "<|think|>You are helpful"
-
-
-def test_openai_completions_does_not_prefix_think_token_when_thinking_disabled() -> None:
-    provider = OpenAICompletionsProvider(
-        ProviderConfig(
-            api_key="test-key",
-            base_url="http://127.0.0.1:1234/v1",
-            model="unsloth/gemma-4-26B-A4B-it-GGUF",
-            provider="openai",
-            thinking_level="none",
-        )
-    )
-
-    messages = provider._convert_messages([], "You are helpful", provider._compat)
+    messages = provider._convert_messages([], "You are helpful")
 
     assert messages[0]["role"] == "system"
     assert messages[0]["content"] == "You are helpful"
 
 
-def test_openai_completions_uses_developer_without_think_prefix_for_openai_api() -> None:
+def test_openai_completions_uses_developer_for_openai_api() -> None:
     provider = OpenAICompletionsProvider(
         ProviderConfig(
             api_key="test-key",
             base_url="https://api.openai.com/v1",
             model="gpt-5",
-            provider="openai",
             thinking_level="medium",
         )
     )
 
-    messages = provider._convert_messages([], "You are helpful", provider._compat)
+    messages = provider._convert_messages([], "You are helpful")
 
     assert messages[0]["role"] == "developer"
     assert messages[0]["content"] == "You are helpful"
@@ -133,31 +75,94 @@ class _DummyChatCompletions:
         return _EmptyAsyncIterator()
 
 
-@pytest.mark.asyncio
-async def test_openai_completions_sends_enable_thinking_for_local_gemma() -> None:
-    provider = OpenAICompletionsProvider(
-        ProviderConfig(
-            api_key="test-key",
-            base_url="http://127.0.0.1:1234/v1",
-            model="unsloth/gemma-4-26B-A4B-it-GGUF",
-            provider="openai",
-            thinking_level="medium",
-        )
-    )
+def _dummy_client(provider: OpenAICompletionsProvider) -> _DummyChatCompletions:
     dummy_chat = _DummyChatCompletions()
     provider._client = cast(
         Any,
         type("DummyClient", (), {"chat": type("DummyChat", (), {"completions": dummy_chat})()})(),
     )
+    return dummy_chat
 
-    stream = await provider._stream_impl(messages=[], system_prompt="You are helpful")
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("thinking_level", "reasoning_effort"),
+    [
+        ("none", None),
+        ("minimal", "minimal"),
+        ("low", "low"),
+        ("medium", "medium"),
+        ("high", "high"),
+        ("xhigh", "high"),
+    ],
+)
+async def test_openai_completions_reasoning_effort_is_generic(
+    thinking_level: str, reasoning_effort: str | None
+) -> None:
+    provider = OpenAICompletionsProvider(
+        ProviderConfig(
+            api_key="test-key",
+            base_url="https://api.example.com/v1",
+            model="some-model",
+            thinking_level=thinking_level,
+        )
+    )
+    dummy_chat = _dummy_client(provider)
+
+    stream = await provider._stream_impl(messages=[])
     async for _ in stream:
         pass
 
     kwargs = dummy_chat.calls[0]
-    assert kwargs["extra_body"] == {"enable_thinking": True}
-    assert "reasoning_effort" not in kwargs
-    assert kwargs["messages"][0]["content"] == "<|think|>You are helpful"
+    assert kwargs["max_completion_tokens"] == provider.config.max_tokens
+    # Non-OpenAI endpoints must not receive the OpenAI-only store field.
+    assert "store" not in kwargs
+    assert "extra_body" not in kwargs
+    if reasoning_effort is None:
+        assert "reasoning_effort" not in kwargs
+    else:
+        assert kwargs["reasoning_effort"] == reasoning_effort
+
+
+def test_detect_compat_maps_deepseek_and_zai_efforts() -> None:
+    deepseek = _detect_compat("https://api.deepseek.com", "deepseek-flash")
+    assert deepseek.thinking_format == "deepseek"
+    assert deepseek.reasoning_effort_map["xhigh"] == "high"
+    assert deepseek.reasoning_effort_map["max"] == "max"
+    assert deepseek.supports_store is False
+
+    zai = _detect_compat("https://api.z.ai/api/coding/paas/v4", "glm-5.3-flash")
+    assert zai.thinking_format == "zai"
+    assert zai.reasoning_effort_map["xhigh"] == "max"
+    assert zai.supports_reasoning_effort is False
+
+    generic = _detect_compat("https://api.example.com/v1", "some-model")
+    assert generic.thinking_format == "openai"
+    assert generic.supports_store is False
+    assert _detect_compat("https://api.openai.com/v1", "gpt-5").supports_store is True
+    assert _detect_compat(None, "gpt-5").supports_store is True
+
+
+def test_detect_compat_uses_llama_gemma_for_local_gemma_models() -> None:
+    compat = _detect_compat("http://127.0.0.1:1234/v1", "unsloth/gemma-4-26B-A4B-it-GGUF")
+    assert compat.thinking_format == "llama_gemma"
+    assert compat.supports_reasoning_effort is False
+
+
+def test_openai_completions_prefixes_think_token_for_local_gemma() -> None:
+    provider = OpenAICompletionsProvider(
+        ProviderConfig(
+            api_key="test-key",
+            base_url="http://127.0.0.1:1234/v1",
+            model="unsloth/gemma-4-26B-A4B-it-GGUF",
+            thinking_level="medium",
+        )
+    )
+    messages = provider._convert_messages(
+        [], "You are helpful", _detect_compat(provider.config.base_url, provider.config.model)
+    )
+    assert messages[0]["role"] == "system"
+    assert messages[0]["content"] == "< |think|>You are helpful"
 
 
 @pytest.mark.asyncio
@@ -178,66 +183,51 @@ async def test_openai_completions_configures_deepseek_thinking(
             api_key="test-key",
             base_url="https://api.deepseek.com",
             model="deepseek-flash",
-            provider="deepseek",
             thinking_level=thinking_level,
         )
     )
-    dummy_chat = _DummyChatCompletions()
-    provider._client = cast(
-        Any,
-        type("DummyClient", (), {"chat": type("DummyChat", (), {"completions": dummy_chat})()})(),
-    )
-
+    dummy_chat = _dummy_client(provider)
     stream = await provider._stream_impl(messages=[])
     async for _ in stream:
         pass
-
     kwargs = dummy_chat.calls[0]
     assert kwargs["extra_body"] == {"thinking": {"type": thinking_type}}
+    assert "store" not in kwargs
     if reasoning_effort is None:
         assert "reasoning_effort" not in kwargs
     else:
         assert kwargs["reasoning_effort"] == reasoning_effort
 
 
-def test_openai_responses_uses_system_for_local_api() -> None:
-    provider = OpenAIResponsesProvider(
+@pytest.mark.asyncio
+async def test_openai_completions_sends_enable_thinking_for_local_gemma() -> None:
+    provider = OpenAICompletionsProvider(
         ProviderConfig(
             api_key="test-key",
             base_url="http://127.0.0.1:1234/v1",
-            model="qwen/qwen3.5-35b-a3b",
-            provider="openai",
+            model="unsloth/gemma-4-26B-A4B-it-GGUF",
+            thinking_level="medium",
         )
     )
+    dummy_chat = _dummy_client(provider)
+    stream = await provider._stream_impl(messages=[], system_prompt="You are helpful")
+    async for _ in stream:
+        pass
+    kwargs = dummy_chat.calls[0]
+    assert kwargs["extra_body"] == {"enable_thinking": True}
+    assert "reasoning_effort" not in kwargs
+    assert kwargs["messages"][0]["content"] == "< |think|>You are helpful"
 
-    messages = provider._convert_messages([], "You are helpful")
 
-    assert messages[0]["role"] == "system"
-
-
-def test_openai_responses_uses_developer_for_openai_api() -> None:
-    provider = OpenAIResponsesProvider(
-        ProviderConfig(
-            api_key="test-key",
-            base_url="https://api.openai.com/v1",
-            model="gpt-5",
-            provider="openai",
+@pytest.mark.asyncio
+async def test_openai_completions_missing_key_raises(monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="No API key found"):
+        OpenAICompletionsProvider(
+            ProviderConfig(
+                base_url="https://api.example.com/v1", model="some-model", auth_mode="required"
+            )
         )
-    )
-
-    messages = provider._convert_messages([], "You are helpful")
-
-    assert messages[0]["role"] == "developer"
-
-
-def test_openai_responses_request_maps_ultra_to_max() -> None:
-    provider = OpenAIResponsesProvider(
-        ProviderConfig(model="gpt-5.6-sol", provider="openai", thinking_level="ultra")
-    )
-
-    params = provider._build_params([], "You are helpful", None, None)
-
-    assert params["reasoning"] == {"effort": "max", "summary": "auto"}
 
 
 @pytest.mark.parametrize(
@@ -285,55 +275,6 @@ def test_resolve_api_key_uses_placeholder_for_none_mode(monkeypatch: pytest.Monk
     assert resolve_api_key(None, env_vars=("OPENAI_API_KEY",), auth_mode="none") == "kon-local"
 
 
-class TestEnvVarsForProvider:
-    def test_deepseek_provider_uses_deepseek_then_openai_key(self) -> None:
-        config = ProviderConfig(provider="deepseek", base_url="https://api.deepseek.com")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
-
-    def test_zai_provider_uses_zai_then_openai_key(self) -> None:
-        config = ProviderConfig(provider="zai", base_url="https://api.z.ai/api/coding/paas/v4")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("ZAI_API_KEY", "OPENAI_API_KEY")
-
-    def test_zhipu_provider_uses_zai_then_openai_key(self) -> None:
-        config = ProviderConfig(provider="zhipu")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("ZAI_API_KEY", "OPENAI_API_KEY")
-
-    def test_openai_provider_uses_only_openai_key(self) -> None:
-        config = ProviderConfig(provider="openai", base_url="https://api.openai.com/v1")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("OPENAI_API_KEY",)
-
-    def test_openrouter_provider_uses_only_openrouter_key(self) -> None:
-        config = ProviderConfig(provider="openrouter", base_url="https://openrouter.ai/api/v1")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("OPENROUTER_API_KEY",)
-
-    def test_openrouter_base_url_without_provider_uses_openrouter_key(self) -> None:
-        config = ProviderConfig(base_url="https://openrouter.ai/api/v1")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("OPENROUTER_API_KEY",)
-
-    def test_openrouter_missing_key_names_provider(self, monkeypatch) -> None:
-        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-        config = ProviderConfig(
-            provider="openrouter",
-            base_url="https://openrouter.ai/api/v1",
-            model="openrouter/free",
-            openai_compat_auth_mode="required",
-        )
-
-        with pytest.raises(ValueError, match="No API key found for openrouter"):
-            OpenAICompletionsProvider(config)
-
-    def test_deepseek_base_url_without_provider_uses_deepseek_then_openai_key(self) -> None:
-        config = ProviderConfig(base_url="https://api.deepseek.com/v1")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
-
-    def test_zai_base_url_without_provider_uses_zai_then_openai_key(self) -> None:
-        config = ProviderConfig(base_url="https://api.z.ai/api/coding/paas/v4")
-        env_vars = OpenAICompletionsProvider._env_vars_for_provider(config)
-        assert env_vars == ("ZAI_API_KEY", "OPENAI_API_KEY")
+def test_resolve_api_key_defaults_to_openai_api_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "env-key")
+    assert resolve_api_key(None, base_url="https://api.example.com/v1") == "env-key"

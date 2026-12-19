@@ -163,7 +163,7 @@ class SessionExportData:
     tools: list[Any] | None
     entries: list[dict[str, Any]]
     model_id: str
-    provider: str
+    base_url: str | None
     tokens: TokenTotals
 
 
@@ -256,11 +256,11 @@ def _token_totals(entries: list[dict[str, Any]]) -> TokenTotals:
     )
 
 
-def _last_model(entries: list[dict[str, Any]]) -> tuple[str, str]:
+def _last_model(entries: list[dict[str, Any]]) -> tuple[str, str | None]:
     for entry in reversed(entries):
         if entry.get("type") == "model_change":
-            return str(entry.get("model_id") or "unknown"), str(entry.get("provider") or "unknown")
-    return "unknown", "unknown"
+            return str(entry.get("model_id") or "unknown"), entry.get("base_url")
+    return "unknown", None
 
 
 def _load_session_export_data(path: Path) -> SessionExportData:
@@ -281,7 +281,7 @@ def _load_session_export_data(path: Path) -> SessionExportData:
     if not header:
         raise ValueError(f"Invalid session file (missing header): {path}")
 
-    model_id, provider = _last_model(entries)
+    model_id, base_url = _last_model(entries)
     return SessionExportData(
         session_id=str(header.get("id") or path.stem),
         session_file=path,
@@ -290,7 +290,7 @@ def _load_session_export_data(path: Path) -> SessionExportData:
         tools=header.get("tools"),
         entries=entries,
         model_id=model_id,
-        provider=provider,
+        base_url=base_url,
         tokens=_token_totals(entries),
     )
 
@@ -478,9 +478,7 @@ class HtmlBuilder:
             token_parts.append(f"W{session.tokens.cache_write_tokens:,}")
 
         model_str = (
-            session.model_id
-            if session.provider == "unknown"
-            else f"{session.model_id} ({session.provider})"
+            f"{session.model_id} ({session.base_url})" if session.base_url else session.model_id
         )
         created = session.created_at or "unknown"
         if "T" in created:
@@ -669,8 +667,12 @@ class ExportRenderer:
 
         if entry_type == "model_change":
             model_id = entry.get("model_id") or "unknown"
-            provider = entry.get("provider") or "unknown"
-            self.builder.system_message(f"Model changed to {model_id} ({provider})")
+            base_url = entry.get("base_url")
+            self.builder.system_message(
+                f"Model changed to {model_id} ({base_url})"
+                if base_url
+                else f"Model changed to {model_id}"
+            )
         elif entry_type == "thinking_level_change":
             self.builder.system_message(
                 f"Thinking level: {entry.get('thinking_level') or 'unknown'}"

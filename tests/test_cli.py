@@ -13,13 +13,14 @@ def test_bare_prompt_flag_means_stdin():
     assert build_parser().parse_args(["-p"]).prompt == "-"
 
 
-@pytest.mark.parametrize("provider", ["openai", "openrouter"])
-def test_provider_uses_long_form(provider):
-    assert build_parser().parse_args(["--provider", provider]).provider == provider
+def test_no_provider_flag():
+    args = build_parser().parse_args([])
+    assert not hasattr(args, "provider")
 
 
-def test_prompt_no_longer_feeds_provider():
-    assert build_parser().parse_args(["-p", "x"]).provider is None
+def test_auth_mode_flag():
+    assert build_parser().parse_args(["--auth-mode", "none"]).auth_mode == "none"
+    assert build_parser().parse_args([]).auth_mode is None
 
 
 def test_option_after_bare_prompt_falls_back_to_stdin():

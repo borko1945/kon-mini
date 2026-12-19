@@ -377,7 +377,6 @@ class _TestCommandsApp(CommandsMixin):
         self._runtime = ConversationRuntime(
             cwd=str(session.cwd),
             model="mock-model",
-            model_provider="mock",
             api_key=None,
             base_url=None,
             thinking_level="high",

@@ -59,11 +59,9 @@ async def run_headless(
     *,
     prompt_arg: str,
     model: str | None,
-    provider: str | None,
     api_key: str | None,
     base_url: str | None,
-    openai_compat_auth_mode: AuthMode | None,
-    anthropic_compat_auth_mode: AuthMode | None,
+    auth_mode: AuthMode | None,
     extra_tools: list[str] | None,
 ) -> int:
     prompt = resolve_prompt(prompt_arg, stdin=sys.stdin)
@@ -78,19 +76,11 @@ async def run_headless(
 
     try:
         initial_model = model or config.llm.default_model
-        initial_provider = (
-            provider
-            if provider is not None
-            else (config.llm.default_provider if model is None else None)
-        )
-        # The config's default_base_url is applied inside the runtime for the
-        # default provider only; passing it here would misroute explicitly
-        # selected models from other providers (e.g. openrouter) to the
-        # default provider's host.
+        # The runtime applies config's default_base_url (then KON_BASE_URL)
+        # for every model, including an explicitly passed --model.
         base = base_url or None
         thinking = config.llm.default_thinking_level
-        openai_auth = openai_compat_auth_mode or config.llm.auth.openai_compat
-        anthropic_auth = anthropic_compat_auth_mode or config.llm.auth.anthropic_compat
+        auth = auth_mode or config.llm.auth.mode
 
         tools, unknown = resolve_tools(extra_tools)
         for name in unknown:
@@ -99,13 +89,11 @@ async def run_headless(
         runtime = ConversationRuntime(
             cwd=os.getcwd(),
             model=initial_model,
-            model_provider=initial_provider,
             api_key=api_key,
             base_url=base,
             thinking_level=thinking,
             tools=tools,
-            openai_compat_auth_mode=openai_auth,
-            anthropic_compat_auth_mode=anthropic_auth,
+            auth_mode=auth,
         )
 
         try:

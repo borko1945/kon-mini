@@ -33,8 +33,8 @@ warning = "#123456"
     assert updated["meta"]["config_version"] == CURRENT_CONFIG_VERSION
     assert updated["ui"]["theme"] == "gruvbox-dark"
     assert "colors" not in updated["ui"]
-    assert updated["llm"]["auth"]["openai_compat"] == "auto"
-    assert updated["llm"]["auth"]["anthropic_compat"] == "auto"
+    assert updated["llm"]["auth"] == {"mode": "auto"}
+    assert "default_provider" not in updated["llm"]
     assert updated["notifications"]["volume"] == 0.5
 
     backup_files = list(config_dir.glob("config.toml.bak.*"))

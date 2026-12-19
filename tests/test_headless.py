@@ -22,11 +22,9 @@ async def _run_headless(prompt_arg, *, extra_tools=None):
     return await run_headless(
         prompt_arg=prompt_arg,
         model=None,
-        provider=None,
         api_key=None,
         base_url=None,
-        openai_compat_auth_mode=None,
-        anthropic_compat_auth_mode=None,
+        auth_mode=None,
         extra_tools=extra_tools,
     )
 
@@ -119,8 +117,7 @@ async def test_render_run_composition_stream_error():
 async def test_run_headless_prints_and_restores_permissions(monkeypatch, capsys):
     get_config().permissions.mode = "prompt"
     monkeypatch.setattr(
-        "kon.runtime.create_provider",
-        lambda api_type, config: MockProvider(config, scenario="simple_text"),
+        "kon.runtime.create_provider", lambda config: MockProvider(config, scenario="simple_text")
     )
     code = await _run_headless("hi")
     assert code == 0
@@ -132,8 +129,7 @@ async def test_run_headless_prints_and_restores_permissions(monkeypatch, capsys)
 async def test_run_headless_sets_auto_during_run_and_restores(monkeypatch):
     get_config().permissions.mode = "prompt"
     monkeypatch.setattr(
-        "kon.runtime.create_provider",
-        lambda api_type, config: MockProvider(config, scenario="simple_text"),
+        "kon.runtime.create_provider", lambda config: MockProvider(config, scenario="simple_text")
     )
 
     async def fake_render_run(events):
@@ -150,8 +146,7 @@ async def test_run_headless_sets_auto_during_run_and_restores(monkeypatch):
 @pytest.mark.asyncio
 async def test_run_headless_warns_on_unknown_extra_tool(monkeypatch, capsys):
     monkeypatch.setattr(
-        "kon.runtime.create_provider",
-        lambda api_type, config: MockProvider(config, scenario="simple_text"),
+        "kon.runtime.create_provider", lambda config: MockProvider(config, scenario="simple_text")
     )
     code = await _run_headless("hi", extra_tools=["bogus"])
     assert code == 0
@@ -170,11 +165,9 @@ async def test_run_headless_init_exception_returns_2(capsys):
     code = await run_headless(
         prompt_arg="hi",
         model="definitely-not-a-model",
-        provider="bogus",
         api_key=None,
         base_url=None,
-        openai_compat_auth_mode=None,
-        anthropic_compat_auth_mode=None,
+        auth_mode=None,
         extra_tools=None,
     )
 

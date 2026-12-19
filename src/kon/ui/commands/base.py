@@ -24,8 +24,7 @@ class CommandSupport:
     _is_running: bool
     _selection_mode: Any
     _tools: list
-    _openai_compat_auth_mode: Any
-    _anthropic_compat_auth_mode: Any
+    _auth_mode: Any
     _runtime: ConversationRuntime
 
     # Methods from App - declared for type checking

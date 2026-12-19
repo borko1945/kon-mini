@@ -50,7 +50,6 @@ class _TestCommandsApp(CommandsMixin):
         self._cwd = "/test/project"
         self._thinking_level = "high"
         self._model = "mock-model"
-        self._model_provider = "mock"
         self._api_key = None
         self._provider = provider
         self._session = session
@@ -64,7 +63,6 @@ class _TestCommandsApp(CommandsMixin):
         self._runtime = ConversationRuntime(
             cwd=self._cwd,
             model=self._model,
-            model_provider=self._model_provider,
             api_key=self._api_key,
             base_url=None,
             thinking_level=self._thinking_level,
@@ -94,7 +92,6 @@ class _TestCommandsApp(CommandsMixin):
 
     def _sync_runtime_state(self) -> None:
         self._model = self._runtime.model
-        self._model_provider = self._runtime.model_provider
         self._thinking_level = self._runtime.thinking_level
         self._provider = self._runtime.provider
         self._session = self._runtime.session
@@ -191,7 +188,7 @@ async def test_generate_handoff_prompt_uses_query_and_messages(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_do_handoff_creates_link_entries_and_prefills_prompt(monkeypatch):
-    session = Session.in_memory("/test/project", provider="mock", model_id="mock-model")
+    session = Session.in_memory("/test/project", model_id="mock-model")
     session.append_message(UserMessage(content="fix bug"))
     session.append_message(
         AssistantMessage(content=[TextContent(text="done")], stop_reason=StopReason.STOP)
@@ -229,7 +226,7 @@ async def test_do_handoff_creates_link_entries_and_prefills_prompt(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_new_conversation_resets_file_change_stats():
-    session = Session.in_memory("/test/project", provider="mock", model_id="mock-model")
+    session = Session.in_memory("/test/project", model_id="mock-model")
     provider = MockProvider()
     chat = _FakeChat()
     input_box = _FakeInput()
@@ -250,7 +247,7 @@ async def test_new_conversation_resets_file_change_stats():
 
 
 def test_clear_conversation_resets_file_change_stats():
-    session = Session.in_memory("/test/project", provider="mock", model_id="mock-model")
+    session = Session.in_memory("/test/project", model_id="mock-model")
     provider = MockProvider()
     chat = _FakeChat()
     input_box = _FakeInput()
@@ -271,8 +268,8 @@ def test_clear_conversation_creates_session_with_persisted_system_prompt(monkeyp
     def _fake_create(
         cwd,
         persist=True,
-        provider=None,
         model_id=None,
+        base_url=None,
         thinking_level="high",
         system_prompt=None,
         tools=None,
@@ -281,8 +278,8 @@ def test_clear_conversation_creates_session_with_persisted_system_prompt(monkeyp
         return original_create(
             cwd,
             persist=persist,
-            provider=provider,
             model_id=model_id,
+            base_url=base_url,
             thinking_level=thinking_level,
             system_prompt=system_prompt,
             tools=tools,
@@ -290,7 +287,7 @@ def test_clear_conversation_creates_session_with_persisted_system_prompt(monkeyp
 
     monkeypatch.setattr("kon.runtime.Session.create", _fake_create)
 
-    session = Session.in_memory("/test/project", provider="mock", model_id="mock-model")
+    session = Session.in_memory("/test/project", model_id="mock-model")
     provider = MockProvider()
     chat = _FakeChat()
     input_box = _FakeInput()

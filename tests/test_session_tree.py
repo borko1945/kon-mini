@@ -4,7 +4,7 @@ from kon.session import LeafEntry, MessageEntry, Session
 
 def test_tree_navigation_branches_without_overwriting(tmp_path, monkeypatch):
     monkeypatch.setattr(Session, "get_sessions_dir", staticmethod(lambda _cwd: tmp_path))
-    session = Session.create(str(tmp_path), provider="openai", model_id="gpt-test")
+    session = Session.create(str(tmp_path), model_id="gpt-test")
 
     root_id = session.append_message(UserMessage(content="root"))
     session.append_message(
@@ -27,7 +27,7 @@ def test_tree_navigation_branches_without_overwriting(tmp_path, monkeypatch):
 
 def test_leaf_navigation_persists(tmp_path, monkeypatch):
     monkeypatch.setattr(Session, "get_sessions_dir", staticmethod(lambda _cwd: tmp_path))
-    session = Session.create(str(tmp_path), provider="openai", model_id="gpt-test")
+    session = Session.create(str(tmp_path), model_id="gpt-test")
     root_id = session.append_message(UserMessage(content="root"))
     session.append_message(
         AssistantMessage(content=[TextContent(text="root answer")], stop_reason=StopReason.STOP)

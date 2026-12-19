@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from kon import get_config_dir
 
@@ -73,9 +73,11 @@ class ThinkingLevelChangeEntry(EntryBase):
 
 class ModelChangeEntry(EntryBase):
     type: Literal["model_change"] = "model_change"
-    provider: str
     model_id: str
     base_url: str | None = None
+    # Legacy field from provider-based sessions. Still parsed from old
+    # files, but excluded from serialization so it is never re-written.
+    provider: str | None = Field(default=None, exclude=True)
 
 
 class CompactionEntry(EntryBase):
@@ -169,7 +171,7 @@ class Session:
 
     Usage:
         # Create new session with initial model/thinking level
-        session = Session.create("/path/to/project", provider="openai", model_id="gpt-4")
+        session = Session.create("/path/to/project", model_id="gpt-4")
 
         # Add messages
         session.append_message(user_message)
@@ -201,8 +203,8 @@ class Session:
         cwd: str,
         session_file: Path | None = None,
         persist: bool = True,
-        initial_provider: str | None = None,
         initial_model_id: str | None = None,
+        initial_base_url: str | None = None,
         initial_thinking_level: str = "high",
     ):
         self._id = session_id
@@ -217,8 +219,8 @@ class Session:
         self._leaf_id: str | None = None
 
         # Initial settings (used as fallback when no entries exist)
-        self._initial_provider = initial_provider
         self._initial_model_id = initial_model_id
+        self._initial_base_url = initial_base_url
         self._initial_thinking_level = initial_thinking_level
 
         # Track disk persistence state
@@ -332,14 +334,11 @@ class Session:
         self._append_entry(entry)
         return entry.id
 
-    def append_model_change(
-        self, provider: str, model_id: str, base_url: str | None = None
-    ) -> str:
+    def append_model_change(self, model_id: str, base_url: str | None = None) -> str:
         entry = ModelChangeEntry(
             id=self._generate_entry_id(),
             parent_id=self._leaf_id,
             timestamp=_now_iso(),
-            provider=provider,
             model_id=model_id,
             base_url=base_url,
         )
@@ -578,25 +577,21 @@ class Session:
         return self._initial_thinking_level
 
     @property
-    def model(self) -> tuple[str, str, str | None] | None:
+    def model(self) -> tuple[str, str | None] | None:
         for entry in reversed(self.active_entries):
             if isinstance(entry, ModelChangeEntry):
-                return (entry.provider, entry.model_id, entry.base_url)
+                return (entry.model_id, entry.base_url)
 
-        if self._initial_provider and self._initial_model_id:
-            return (self._initial_provider, self._initial_model_id, None)
+        # Fallback to the creation-time model even when no base URL was
+        # recorded; callers treat a None base URL as "use the default".
+        if self._initial_model_id:
+            return (self._initial_model_id, self._initial_base_url)
         return None
 
-    def set_model(self, provider: str, model_id: str, base_url: str | None = None) -> None:
-        current = self.model
-        if (
-            current
-            and current[0] == provider
-            and current[1] == model_id
-            and current[2] == base_url
-        ):
+    def set_model(self, model_id: str, base_url: str | None = None) -> None:
+        if self.model == (model_id, base_url):
             return
-        self.append_model_change(provider, model_id, base_url)
+        self.append_model_change(model_id, base_url)
 
     def set_thinking_level(self, thinking_level: str) -> None:
         if self.thinking_level == thinking_level:
@@ -608,8 +603,8 @@ class Session:
         cls,
         cwd: str,
         persist: bool = True,
-        provider: str | None = None,
         model_id: str | None = None,
+        base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
         tools: list[str] | None = None,
@@ -621,8 +616,8 @@ class Session:
             session_id=session_id,
             cwd=cwd,
             persist=persist,
-            initial_provider=provider,
             initial_model_id=model_id,
+            initial_base_url=base_url,
             initial_thinking_level=thinking_level,
         )
         session._header = SessionHeader(
@@ -705,8 +700,8 @@ class Session:
     def continue_recent(
         cls,
         cwd: str,
-        provider: str | None = None,
         model_id: str | None = None,
+        base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
     ) -> Session:
@@ -716,8 +711,8 @@ class Session:
         if not jsonl_files:
             return cls.create(
                 cwd,
-                provider=provider,
                 model_id=model_id,
+                base_url=base_url,
                 thinking_level=thinking_level,
                 system_prompt=system_prompt,
             )
@@ -850,8 +845,8 @@ class Session:
     def in_memory(
         cls,
         cwd: str = ".",
-        provider: str | None = None,
         model_id: str | None = None,
+        base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
         tools: list[str] | None = None,
@@ -859,8 +854,8 @@ class Session:
         return cls.create(
             cwd,
             persist=False,
-            provider=provider,
             model_id=model_id,
+            base_url=base_url,
             thinking_level=thinking_level,
             system_prompt=system_prompt,
             tools=tools,

@@ -9,32 +9,30 @@ from .context import Context
 from .core.compaction import generate_summary, summary_max_tokens
 from .core.handoff import generate_handoff_prompt
 from .core.types import AssistantMessage, TextContent, UserMessage
-from .llm import (
-    ApiType,
-    BaseProvider,
-    Model,
-    ProviderConfig,
-    get_max_tokens,
-    get_model,
-    get_provider_class,
-    resolve_provider_api_type,
-)
+from .llm import BaseProvider, Model, ProviderConfig
 from .llm.base import AuthMode
+from .llm.discovery import discover_models
+from .llm.models import DEFAULT_MAX_TOKENS
 from .loop import Agent, build_system_prompt
 from .session import CustomMessageEntry, MessageEntry, Session
 from .tools import BaseTool
 
 
-def default_base_url_for_api(api_type: ApiType, provider: str | None = None) -> str | None:
-    if provider == "openrouter":
-        return os.environ.get("KON_BASE_URL", "https://openrouter.ai/api/v1")
-    if api_type == ApiType.OPENAI_COMPLETIONS:
-        return os.environ.get("KON_BASE_URL", "https://api.z.ai/api/coding/paas/v4")
-    return None
+def create_provider(config: ProviderConfig) -> BaseProvider:
+    # Imported lazily so importing the runtime does not pull in the
+    # OpenAI SDK (see tests/test_llm_lazy_imports.py).
+    from .llm.providers.openai_completions import OpenAICompletionsProvider
+
+    return OpenAICompletionsProvider(config)
 
 
-def create_provider(api_type: ApiType, config: ProviderConfig) -> BaseProvider:
-    return get_provider_class(api_type)(config)
+def default_base_url() -> str | None:
+    return os.environ.get("KON_BASE_URL") or None
+
+
+# The OpenAI SDK's built-in default; discovery falls back to it when no
+# base URL was configured anywhere, so the /model picker still works.
+SDK_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 
 @dataclass
@@ -59,36 +57,37 @@ class TreeNavigationResult:
     editor_text: str | None = None
 
 
+def _same_base_url(left: str | None, right: str | None) -> bool:
+    return (left or "").rstrip("/") == (right or "").rstrip("/")
+
+
 class ConversationRuntime:
     def __init__(
         self,
         *,
         cwd: str,
         model: str,
-        model_provider: str | None,
         api_key: str | None,
         base_url: str | None,
         thinking_level: str,
         tools: list[BaseTool],
-        openai_compat_auth_mode: AuthMode = "auto",
-        anthropic_compat_auth_mode: AuthMode = "auto",
+        auth_mode: AuthMode = "auto",
     ) -> None:
         self.cwd = cwd
         self.model = model
-        self.model_provider = model_provider
         self.api_key = api_key
         # Keep the explicit CLI override separate from resolved model/session URLs.
-        # It intentionally wins for every provider selected during this runtime.
+        # It intentionally wins for every model selected during this runtime.
         self.explicit_base_url = base_url
         self.thinking_level = thinking_level
         self.tools = tools
-        self.openai_compat_auth_mode: AuthMode = openai_compat_auth_mode
-        self.anthropic_compat_auth_mode: AuthMode = anthropic_compat_auth_mode
+        self.auth_mode: AuthMode = auth_mode
 
         self.provider: BaseProvider | None = None
         self.session: Session | None = None
         self.agent: Agent | None = None
         self.context: Context | None = None
+        self._discovered: dict[str, Model] = {}
 
     def resolve_system_prompt(
         self, session: Session | None = None, context: Context | None = None
@@ -97,11 +96,27 @@ class ConversationRuntime:
             self.cwd, context=context, tools=self.tools
         )
 
+    def _lookup_model(self, model_id: str) -> Model | None:
+        return self._discovered.get(model_id)
+
+    def _max_tokens_for(self, model_id: str) -> int:
+        model_info = self._lookup_model(model_id)
+        return model_info.max_tokens if model_info else DEFAULT_MAX_TOKENS
+
+    def list_models(self) -> list[Model]:
+        return list(self._discovered.values())
+
+    def _resolved_base_url(self) -> str | None:
+        return (
+            self.explicit_base_url
+            or (kon_config.llm.default_base_url or None)
+            or default_base_url()
+        )
+
     def _provider_config(
         self,
         *,
         model: str,
-        provider: str | None,
         base_url: str | None,
         thinking_level: str | None = None,
         session_id: str | None = None,
@@ -110,51 +125,10 @@ class ConversationRuntime:
             api_key=self.api_key,
             base_url=base_url,
             model=model,
-            max_tokens=get_max_tokens(model),
+            max_tokens=self._max_tokens_for(model),
             thinking_level=thinking_level or self.thinking_level,
-            provider=provider,
             session_id=session_id,
-            openai_compat_auth_mode=self.openai_compat_auth_mode,
-            anthropic_compat_auth_mode=self.anthropic_compat_auth_mode,
-        )
-
-    def _model_api_and_base_url(
-        self, model: str, provider: str | None
-    ) -> tuple[ApiType, str | None]:
-        model_info = get_model(model, provider)
-        # An explicit provider is authoritative. A model ID may collide with a
-        # catalog entry owned by another provider (for example, routing
-        # `deepseek-flash` through OpenRouter).
-        if provider is not None and model_info is not None and model_info.provider != provider:
-            model_info = None
-
-        # `default_base_url` is an override for the configured default provider
-        # only. When a different provider is in effect (e.g. a catalog model
-        # whose provider differs from the default was selected), use that
-        # model's own endpoint instead of routing requests to the default
-        # provider's host.
-        effective_provider = (
-            model_info.provider
-            if model_info is not None
-            else provider or kon_config.llm.default_provider
-        )
-        config_override = (
-            (kon_config.llm.default_base_url or None)
-            if effective_provider == kon_config.llm.default_provider
-            else None
-        )
-
-        if model_info:
-            return (
-                model_info.api,
-                self.explicit_base_url or config_override or model_info.base_url,
-            )
-        api_type = resolve_provider_api_type(effective_provider)
-        return (
-            api_type,
-            self.explicit_base_url
-            or config_override
-            or default_base_url_for_api(api_type, effective_provider),
+            auth_mode=self.auth_mode,
         )
 
     def _new_agent(
@@ -177,7 +151,6 @@ class ConversationRuntime:
         context = Context.load(self.cwd)
         self.context = context
         model = self.model
-        model_provider = self.model_provider
         session_base_url: str | None = None
         thinking_level = self.thinking_level
 
@@ -186,12 +159,11 @@ class ConversationRuntime:
             if session.entries:
                 model_info = session.model
                 if model_info:
-                    model_provider, model, session_base_url = model_info
+                    model, session_base_url = model_info
                 thinking_level = session.thinking_level
         elif continue_recent:
             session = Session.continue_recent(
                 self.cwd,
-                provider=model_provider,
                 model_id=model,
                 thinking_level=thinking_level,
                 system_prompt=self.resolve_system_prompt(None, context=context),
@@ -199,14 +171,25 @@ class ConversationRuntime:
             if session.entries:
                 model_info = session.model
                 if model_info:
-                    model_provider, model, session_base_url = model_info
+                    model, session_base_url = model_info
                 thinking_level = session.thinking_level
 
-        api_type, resolved_base_url = self._model_api_and_base_url(model, model_provider)
-        effective_base_url = self.explicit_base_url or session_base_url or resolved_base_url
+        effective_base_url = (
+            self.explicit_base_url or session_base_url or self._resolved_base_url()
+        )
+        # Discover from the effective endpoint, falling back to the SDK
+        # default so the picker is populated even with no base URL set.
+        # The provider config keeps the raw (possibly None) base URL.
+        self._discovered = {
+            m.id: m
+            for m in discover_models(
+                base_url=effective_base_url or SDK_DEFAULT_BASE_URL,
+                api_key=self.api_key,
+                auth_mode=self.auth_mode,
+            )
+        }
         provider_config = self._provider_config(
             model=model,
-            provider=model_provider,
             base_url=effective_base_url,
             thinking_level=thinking_level,
             session_id=session.id if session else None,
@@ -215,7 +198,7 @@ class ConversationRuntime:
         provider: BaseProvider | None = None
         provider_error: str | None = None
         try:
-            provider = create_provider(api_type, provider_config)
+            provider = create_provider(provider_config)
         except ValueError as e:
             provider_error = str(e)
 
@@ -226,25 +209,17 @@ class ConversationRuntime:
                 provider.set_thinking_level(thinking_level)
 
         if not continue_recent and not resume_session:
-            selected_model = get_model(model, model_provider)
-            model_provider = (
-                selected_model.provider
-                if selected_model
-                else (provider.name if provider else model_provider)
-            )
             session = Session.create(
                 self.cwd,
-                provider=model_provider,
                 model_id=model,
+                base_url=effective_base_url,
                 thinking_level=thinking_level,
                 system_prompt=self.resolve_system_prompt(None, context=context),
                 tools=[t.name for t in self.tools],
             )
-            if model_provider:
-                session.append_model_change(model_provider, model, effective_base_url)
+            session.append_model_change(model, effective_base_url)
 
         self.model = model
-        self.model_provider = model_provider
         self.thinking_level = thinking_level
         self.provider = provider
         self.session = session
@@ -257,44 +232,29 @@ class ConversationRuntime:
         if self.provider and self.session:
             self.provider.config.session_id = self.session.id
 
-    def _current_provider_api_type(self) -> ApiType | None:
-        if self.provider is None:
-            return None
-        if (model_info := get_model(self.model, self.model_provider)) is not None:
-            return model_info.api
-        try:
-            return resolve_provider_api_type(self.model_provider)
-        except ValueError:
-            return ApiType.OPENAI_COMPLETIONS
-
     def create_session(self) -> Session:
-        selected_model = get_model(self.model, self.model_provider)
-        model_provider = (
-            selected_model.provider
-            if selected_model
-            else (self.provider.name if self.provider else self.model_provider or "openai")
-        )
-        model_base_url = self.provider.config.base_url if self.provider else None
-        if model_base_url is None and selected_model:
-            _, model_base_url = self._model_api_and_base_url(
-                selected_model.id, selected_model.provider
-            )
+        if self.provider:
+            model_base_url = self.provider.config.base_url
+        elif (discovered := self._lookup_model(self.model)) is not None:
+            model_base_url = discovered.base_url
+        else:
+            model_base_url = self._resolved_base_url()
 
         session = Session.create(
             self.cwd,
-            provider=model_provider,
             model_id=self.model,
             thinking_level=self.thinking_level,
             system_prompt=self.resolve_system_prompt(),
             tools=[t.name for t in self.tools],
         )
-        session.append_model_change(model_provider, self.model, model_base_url)
+        session.append_model_change(self.model, model_base_url)
         return session
 
     def new_session(self, *, reload_context: bool = False) -> Session:
         session = self.create_session()
         self.session = session
-        self.model_provider = session.model[0] if session.model else self.model_provider
+        if session.model:
+            self.model, _ = session.model
         self._sync_provider_session_id()
         if self.agent is not None:
             self.agent.session = session
@@ -305,42 +265,34 @@ class ConversationRuntime:
         return session
 
     def switch_model(self, model: Model) -> None:
-        current_api_type = self._current_provider_api_type()
-        current_provider = (
-            self.provider.config.provider or self.model_provider
-            if self.provider
-            else self.model_provider
+        target_base_url = (
+            self.explicit_base_url
+            or model.base_url
+            or (self.provider.config.base_url if self.provider else None)
+            or self._resolved_base_url()
         )
-        target_api_type, target_base_url = self._model_api_and_base_url(model.id, model.provider)
-        current_base_url = self.provider.config.base_url if self.provider else None
-        base_url_changed = (current_base_url or "").rstrip("/") != (target_base_url or "").rstrip(
-            "/"
-        )
-        provider_changed = current_provider != model.provider
-        replacement_provider: BaseProvider | None = None
 
-        if target_api_type != current_api_type or provider_changed or base_url_changed:
+        if self.provider is None or not _same_base_url(
+            self.provider.config.base_url, target_base_url
+        ):
             provider_config = self._provider_config(
                 model=model.id,
-                provider=model.provider,
                 base_url=target_base_url,
                 session_id=self.session.id if self.session else None,
             )
-            replacement_provider = create_provider(target_api_type, provider_config)
-
-        if replacement_provider is not None:
-            self.provider = replacement_provider
-        elif self.provider:
+            self.provider = create_provider(provider_config)
+            # _provider_config only knows the discovered registry; the
+            # switched-to model carries its own reported limit.
+            self.provider.config.max_tokens = model.max_tokens
+        else:
             self.provider.config.model = model.id
             self.provider.config.base_url = target_base_url
-            self.provider.config.max_tokens = get_max_tokens(model.id)
-            self.provider.config.provider = model.provider
+            self.provider.config.max_tokens = model.max_tokens
 
         self.model = model.id
-        self.model_provider = model.provider
 
         if self.session:
-            self.session.set_model(model.provider, model.id, target_base_url)
+            self.session.set_model(model.id, target_base_url)
         if self.agent and self.provider:
             self.agent.provider = self.provider
 
@@ -355,45 +307,27 @@ class ConversationRuntime:
     def load_session(self, session_path: str | Path) -> Session:
         session = Session.load(session_path)
         model = self.model
-        model_provider = self.model_provider
         provider = self.provider
         thinking_level = session.thinking_level
 
         model_info = session.model
+        restored_base_url: str | None = None
         if model_info:
-            model_provider, model, session_base_url = model_info
-            restored_model = get_model(model, model_provider)
-
-            if restored_model:
-                _, resolved_base_url = self._model_api_and_base_url(model, model_provider)
-                restored_base_url = self.explicit_base_url or session_base_url or resolved_base_url
-                current_api_type = self._current_provider_api_type()
-                if provider is None or restored_model.api != current_api_type:
-                    provider_config = self._provider_config(
-                        model=model,
-                        provider=model_provider,
-                        base_url=restored_base_url,
-                        thinking_level=thinking_level,
-                        session_id=session.id,
-                    )
-                    provider = create_provider(restored_model.api, provider_config)
-            elif provider is None:
-                api_type, resolved_base_url = self._model_api_and_base_url(model, model_provider)
-                restored_base_url = self.explicit_base_url or session_base_url or resolved_base_url
+            model, session_base_url = model_info
+            restored_base_url = (
+                self.explicit_base_url
+                or session_base_url
+                or (provider.config.base_url if provider else None)
+                or self._resolved_base_url()
+            )
+            if provider is None or not _same_base_url(provider.config.base_url, restored_base_url):
                 provider_config = self._provider_config(
                     model=model,
-                    provider=model_provider,
                     base_url=restored_base_url,
                     thinking_level=thinking_level,
                     session_id=session.id,
                 )
-                provider = create_provider(api_type, provider_config)
-            else:
-                restored_base_url = (
-                    self.explicit_base_url or session_base_url or provider.config.base_url
-                )
-        else:
-            restored_base_url = None
+                provider = create_provider(provider_config)
 
         if provider:
             valid_levels = provider.thinking_levels
@@ -403,7 +337,6 @@ class ConversationRuntime:
         # Commit only after all provider construction/validation above has succeeded.
         self.session = session
         self.model = model
-        self.model_provider = model_provider
         self.thinking_level = thinking_level
         self.provider = provider
 
@@ -411,8 +344,7 @@ class ConversationRuntime:
             self.provider.config.model = model
             if restored_base_url:
                 self.provider.config.base_url = restored_base_url
-            self.provider.config.max_tokens = get_max_tokens(model)
-            self.provider.config.provider = model_provider
+            self.provider.config.max_tokens = self._max_tokens_for(model)
             self.provider.config.session_id = session.id
 
         if self.provider:
@@ -457,12 +389,16 @@ class ConversationRuntime:
         if self.agent is None:
             self.agent = self._new_agent(self.provider, self.session)
 
-        model_info = get_model(self.model, self.model_provider)
+        model_info = self._lookup_model(self.model)
         self.agent.provider = self.provider
         self.agent.session = self.session
         self.agent.tools = self.tools
         self.agent.config.context_window = model_info.context_window if model_info else None
-        self.agent.config.max_output_tokens = model_info.max_tokens if model_info else None
+        # Undiscovered models keep the provider's resolved limit (the
+        # DEFAULT_MAX_TOKENS fallback) instead of dropping to None.
+        self.agent.config.max_output_tokens = (
+            model_info.max_tokens if model_info else self.provider.config.max_tokens
+        )
         return self.agent
 
     def reload_context(self) -> None:
