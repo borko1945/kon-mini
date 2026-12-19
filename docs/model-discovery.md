@@ -23,7 +23,8 @@ thinking metadata instead of the `DEFAULT_MAX_TOKENS` (16384) fallback.
 2. **Runtime-local registry** — `ConversationRuntime._discovered:
    dict[str, Model]` keyed by model ID, populated once in the sync
    `initialize()` from the effective base URL (explicit `--base-url` →
-   `[llm] default_base_url` → `KON_BASE_URL` → none). `list_models()`
+   `[llm] default_base_url` → `KON_BASE_URL` → the OpenAI SDK default
+   (`https://api.openai.com/v1`), used for discovery only). `list_models()`
    returns only discovered models; `ui.hidden_models` filters the
    picker by plain model ID.
 3. **Lookups consult the registry** — `_provider_config`,
@@ -36,6 +37,9 @@ thinking metadata instead of the `DEFAULT_MAX_TOKENS` (16384) fallback.
    by `OPENAI_API_KEY` / `--api-key`, and auth behaviour by the single
    `[llm.auth] mode` (`auto` / `required` / `none`). The `developer`
    role is used only for `api.openai.com` or when no base URL is set.
+   Thinking format, `store`, and reasoning-effort mapping are keyed by
+   host/model in `_detect_compat` (DeepSeek, Z.AI, local Gemma), not by
+   provider names.
 
 ### Why sync
 
@@ -47,7 +51,7 @@ dedicated short timeout, never `llm.request_timeout_seconds`.
 ## API
 
 ```python
-def discover_models(*, base_url: str, api_key: str | None, auth_mode: AuthMode) -> list[Model]: ...
+def discover_models(*, base_url: str, api_key: str | None, auth_mode: AuthMode, verify: bool | None = None) -> list[Model]: ...
 def parse_models_payload(payload: dict, *, base_url: str) -> list[Model]: ...
 ```
 
@@ -65,12 +69,14 @@ URL only.
 | `base_url` | caller-supplied (never parsed) |
 | `max_tokens` | `max_output_tokens` → `DEFAULT_MAX_TOKENS` |
 | `context_window` | `context_window` → `context_length` → `meta.n_ctx` → `None` |
-| `supports_images` | top-level `input_modalities` → `capabilities.vision` → `architecture.input_modalities` → `False` |
-| `supports_thinking` | `effort` / `reasoning.supported_efforts` / `capabilities.thinking` → `False` |
+| `supports_images` | top-level `input_modalities` (list) → `architecture.input_modalities` (list) → `capabilities.vision` → `False` |
+| `supports_thinking` | `effort` / `reasoning` level lists (`supported_levels` / `supported_efforts` / `levels`) → `capabilities.thinking` (`True`, level list, or `{supported: true}`) → `False` |
 
-- **URL joining:** append `/models` if the last path segment is a
-  version (`v1`, `v4`, …), else append `/v1/models`. Never
-  double-prefix.
+- **URL joining:** versioned last segments (`v1`, `v4`, `v1beta`, …)
+  take `/models` directly; a bare host takes `/v1/models`. Any other
+  path (`…/paas`, `…/api`) is ambiguous, so candidates are tried in
+  order — `{base}/models`, then `{base}/v1/models` — and the first
+  that answers wins. Never double-prefix.
 - **Filter only positively non-text** models (`output_modalities`
   present and lacking `"text"`). Keep unknown-shape entries with
   defaults so manual `--model` behaviour is preserved. Do not parse
