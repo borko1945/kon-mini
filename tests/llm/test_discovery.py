@@ -64,7 +64,7 @@ def test_llamaswap_payload_vision_thinking_and_context_fallbacks():
     assert by_id["meta-ctx"].context_window == 32768
     plain = by_id["plain"]
     assert (plain.context_window, plain.supports_images, plain.supports_thinking) == (
-        None,
+        128_000,
         False,
         False,
     )

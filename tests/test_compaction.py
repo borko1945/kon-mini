@@ -452,7 +452,7 @@ class TestCompactionUsageBacktracking:
         session.append_message(
             AssistantMessage(
                 content=[TextContent(text="usable")],
-                usage=Usage(input_tokens=183_605, output_tokens=10),
+                usage=Usage(input_tokens=120_005, output_tokens=10),
             )
         )
 
@@ -463,10 +463,10 @@ class TestCompactionUsageBacktracking:
 
         result = await app._runtime.compact_now()
 
-        assert result.tokens_before == 183_615
+        assert result.tokens_before == 120_015
         assert provider.stream_max_tokens is not None
         assert provider.stream_max_tokens < 16_384
-        assert 183_615 + provider.stream_max_tokens < 200_000
+        assert 120_015 + provider.stream_max_tokens < 128_000
 
     @pytest.mark.asyncio
     async def test_auto_compaction_uses_latest_assistant_with_usage(self, monkeypatch):
@@ -557,13 +557,13 @@ class TestCompactionConfig:
         cfg = Config({})
         assert cfg.compaction.on_overflow == "continue"
         assert cfg.compaction.buffer_tokens == 20_000
-        assert cfg.agent.default_context_window == 200_000
+        assert cfg.agent.default_context_window == 128_000
 
     def test_config_override(self):
         cfg = Config({"compaction": {"on_overflow": "pause", "buffer_tokens": 10_000}})
         assert cfg.compaction.on_overflow == "pause"
         assert cfg.compaction.buffer_tokens == 10_000
-        assert cfg.agent.default_context_window == 200_000
+        assert cfg.agent.default_context_window == 128_000
 
     def test_badge_colors_default(self):
         cfg = Config({})
