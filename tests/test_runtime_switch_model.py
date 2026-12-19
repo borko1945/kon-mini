@@ -106,11 +106,13 @@ def test_switch_model_persists_last_used(monkeypatch):
     saved = []
     monkeypatch.setattr(
         "kon.providers.set_last_used_model",
-        lambda model, provider=None: saved.append((model, provider)),
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
     )
     monkeypatch.setattr("kon.runtime.create_provider", lambda c: _FakeProvider(c))
     runtime.switch_model(_model("model-b", "other"))
-    assert saved == [("model-b", "other")]
+    assert saved == [("model-b", "other", "high")]
 
 
 def test_list_models_returns_registry_models():
@@ -156,7 +158,14 @@ def test_load_session_recreates_provider_for_session_provider(tmp_path, monkeypa
 
 
 def _init_runtime(
-    monkeypatch, tmp_path, *, by_provider, last_used=None, create=None, providers=None
+    monkeypatch,
+    tmp_path,
+    *,
+    by_provider,
+    last_used=None,
+    create=None,
+    providers=None,
+    last_used_thinking="",
 ):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
     providers = providers or [
@@ -166,6 +175,7 @@ def _init_runtime(
     kon_config.llm.providers = providers
     kon_config.llm.last_used_provider = last_used[0] if last_used else ""
     kon_config.llm.last_used_model = last_used[1] if last_used else ""
+    kon_config.llm.last_used_thinking_level = last_used_thinking
 
     def fake_discover(**kwargs):
         return [_model(m, kwargs["provider"]) for m in by_provider.get(kwargs["provider"], [])]
@@ -196,21 +206,25 @@ def test_initialize_persists_chosen_model(tmp_path, monkeypatch):
     saved = []
     monkeypatch.setattr(
         "kon.providers.set_last_used_model",
-        lambda model, provider=None: saved.append((model, provider)),
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
     )
     runtime = _init_runtime(
         monkeypatch, tmp_path, by_provider={"local": ["model-a"], "other": ["model-b"]}
     )
     runtime.initialize()
     assert runtime.model == "local/model-a"
-    assert saved == [("model-a", "local")]
+    assert saved == [("model-a", "local", "high")]
 
 
 def test_initialize_persists_model_when_provider_creation_fails(tmp_path, monkeypatch):
     saved = []
     monkeypatch.setattr(
         "kon.providers.set_last_used_model",
-        lambda model, provider=None: saved.append((model, provider)),
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
     )
 
     def boom(config):
@@ -220,7 +234,7 @@ def test_initialize_persists_model_when_provider_creation_fails(tmp_path, monkey
     result = runtime.initialize()
     assert result.provider_error == "nope"
     assert runtime.model == "local/model-a"
-    assert saved == [("model-a", "local")]
+    assert saved == [("model-a", "local", "high")]
 
 
 def test_initialize_continue_recent_uses_global_last_used(tmp_path, monkeypatch):
@@ -306,3 +320,66 @@ def test_load_session_keeps_current_provider_when_session_provider_deleted(tmp_p
     assert runtime.provider is initial
     assert runtime.provider is not None
     assert runtime.provider.config.model == "model-a"
+
+
+def test_initialize_restores_last_used_thinking_level(tmp_path, monkeypatch):
+    saved = []
+    monkeypatch.setattr(
+        "kon.providers.set_last_used_model",
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
+    )
+    runtime = _init_runtime(
+        monkeypatch,
+        tmp_path,
+        by_provider={"local": ["model-a"], "other": ["model-b"]},
+        last_used=("local", "model-a"),
+        last_used_thinking="low",
+    )
+    runtime.initialize()
+    assert runtime.model == "local/model-a"
+    assert runtime.thinking_level == "low"
+    assert runtime.provider is not None
+    assert runtime.provider.config.thinking_level == "low"
+    assert runtime.session is not None
+    assert runtime.session.thinking_level == "low"
+    assert saved == [("model-a", "local", "low")]
+
+
+def test_switch_model_persists_current_thinking_level(tmp_path, monkeypatch):
+    saved = []
+    monkeypatch.setattr(
+        "kon.providers.set_last_used_model",
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
+    )
+    runtime = _runtime_with_provider(
+        _FakeProvider(
+            ProviderConfig(base_url="https://local.example.com/v1", model="model-a", api_key="k")
+        )
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda c: _FakeProvider(c))
+    runtime.thinking_level = "low"
+    runtime.switch_model(_model("model-b", "other"))
+    assert saved == [("model-b", "other", "low")]
+
+
+def test_set_thinking_level_persists_with_current_model(monkeypatch):
+    saved = []
+    monkeypatch.setattr(
+        "kon.providers.set_last_used_model",
+        lambda model, provider=None, thinking_level=None: saved.append(
+            (model, provider, thinking_level)
+        ),
+    )
+    runtime = _runtime_with_provider(
+        _FakeProvider(
+            ProviderConfig(base_url="https://local.example.com/v1", model="model-a", api_key="k")
+        )
+    )
+    runtime.model = "local/model-a"
+    runtime.set_thinking_level("low")
+    assert runtime.thinking_level == "low"
+    assert saved == [("model-a", "local", "low")]

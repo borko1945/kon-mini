@@ -4,10 +4,11 @@ from kon.llm.models import Model
 from kon.providers import ModelRef, discover_all, failed_warnings, select_initial
 
 
-def _set_providers(monkeypatch, providers, last_used=None):
+def _set_providers(monkeypatch, providers, last_used=None, last_used_thinking=""):
     kon_config.llm.providers = providers
     kon_config.llm.last_used_provider = last_used[0] if last_used else ""
     kon_config.llm.last_used_model = last_used[1] if last_used else ""
+    kon_config.llm.last_used_thinking_level = last_used_thinking
 
 
 def _stub_discovery(monkeypatch, by_provider):
@@ -56,7 +57,7 @@ def test_discover_all_reports_failed_providers(monkeypatch):
 
 def test_select_initial_empty_config(monkeypatch):
     _set_providers(monkeypatch, [])
-    model, registry = select_initial("/tmp/nowhere", None)
+    model, registry, _ = select_initial("/tmp/nowhere", None)
     assert model is None
     assert registry.models == []
 
@@ -71,7 +72,7 @@ def test_select_initial_prefers_last_used(monkeypatch):
         last_used=("second", "big"),
     )
     _stub_discovery(monkeypatch, {"first": ["small"], "second": ["big", "small"]})
-    model, _ = select_initial("/tmp/nowhere", None)
+    model, _, _ = select_initial("/tmp/nowhere", None)
     assert model is not None
     assert model.key == "second/big"
 
@@ -86,7 +87,7 @@ def test_select_initial_uses_last_used_when_provider_down(monkeypatch):
         last_used=("down", "only-here"),
     )
     _stub_discovery(monkeypatch, {"up": ["other"]})
-    model, registry = select_initial("/tmp/nowhere", None)
+    model, registry, _ = select_initial("/tmp/nowhere", None)
     assert model is not None
     assert model.key == "down/only-here"
     assert registry.failed == ["down"]
@@ -99,7 +100,7 @@ def test_select_initial_clears_deleted_last_used_provider(monkeypatch):
     _stub_discovery(monkeypatch, {"up": ["m1"]})
     cleared = []
     monkeypatch.setattr("kon.providers.clear_last_used_model", lambda: cleared.append(True))
-    model, _ = select_initial("/tmp/nowhere", None)
+    model, _, _ = select_initial("/tmp/nowhere", None)
     assert model is not None
     assert model.key == "up/m1"
     assert cleared == [True]
@@ -115,7 +116,7 @@ def test_select_initial_prefers_session_model(monkeypatch):
         last_used=("first", "small"),
     )
     _stub_discovery(monkeypatch, {"first": ["small"], "second": ["big"]})
-    model, _ = select_initial("/tmp/nowhere", ModelRef("second", "big"))
+    model, _, _ = select_initial("/tmp/nowhere", ModelRef("second", "big"))
     assert model is not None
     assert model.key == "second/big"
 
@@ -129,3 +130,45 @@ def test_registry_provider_config_uses_provider_key(monkeypatch):
     assert cfg.api_key == "secret"
     assert cfg.base_url == "http://p/v1"
     assert cfg.model == "m"
+
+
+def test_select_initial_returns_persisted_thinking_for_last_used(monkeypatch):
+    _set_providers(
+        monkeypatch,
+        [
+            Provider(name="first", base_url="http://first/v1"),
+            Provider(name="second", base_url="http://second/v1"),
+        ],
+        last_used=("second", "big"),
+        last_used_thinking="low",
+    )
+    _stub_discovery(monkeypatch, {"first": ["small"], "second": ["big", "small"]})
+    model, _, thinking = select_initial("/tmp/nowhere", None)
+    assert model is not None and model.key == "second/big"
+    assert thinking == "low"
+
+
+def test_select_initial_no_persisted_thinking_for_session_ref(monkeypatch):
+    _set_providers(
+        monkeypatch,
+        [
+            Provider(name="first", base_url="http://first/v1"),
+            Provider(name="second", base_url="http://second/v1"),
+        ],
+        last_used=("first", "small"),
+        last_used_thinking="low",
+    )
+    _stub_discovery(monkeypatch, {"first": ["small"], "second": ["big"]})
+    model, _, thinking = select_initial("/tmp/nowhere", ModelRef("second", "big"))
+    assert model is not None and model.key == "second/big"
+    assert thinking is None
+
+
+def test_select_initial_no_persisted_thinking_for_fallback(monkeypatch):
+    _set_providers(
+        monkeypatch, [Provider(name="first", base_url="http://first/v1")], last_used_thinking="low"
+    )
+    _stub_discovery(monkeypatch, {"first": ["small"]})
+    model, _, thinking = select_initial("/tmp/nowhere", None)
+    assert model is not None and model.key == "first/small"
+    assert thinking is None
