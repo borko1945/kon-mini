@@ -30,7 +30,7 @@ class _FakeInfoBar:
     def __init__(self) -> None:
         self.tokens_calls: list[tuple[int, int, int, int, int]] = []
         self.file_changes_calls: list[dict[str, tuple[int, int]]] = []
-        self.models: list[tuple[str, str | None]] = []
+        self.models: list[tuple[str, str | None, str | None]] = []
         self.thinking_levels: list[str] = []
 
     def set_tokens(
@@ -41,8 +41,10 @@ class _FakeInfoBar:
     def set_file_changes(self, file_changes: dict[str, tuple[int, int]]) -> None:
         self.file_changes_calls.append(file_changes)
 
-    def set_model(self, model_id: str, base_url: str | None = None) -> None:
-        self.models.append((model_id, base_url))
+    def set_model(
+        self, model_id: str, provider: str | None = None, base_url: str | None = None
+    ) -> None:
+        self.models.append((model_id, provider, base_url))
 
     def set_thinking_level(self, level: str) -> None:
         self.thinking_levels.append(level)
@@ -81,12 +83,7 @@ class _TestSessionApp(SessionUIMixin):
             provider=provider, tools=[], session=session, cwd=self._cwd, system_prompt="old prompt"
         )
         self._runtime = ConversationRuntime(
-            cwd=self._cwd,
-            model=self._model,
-            api_key=self._api_key,
-            base_url=None,
-            thinking_level=self._thinking_level,
-            tools=self._tools,
+            cwd=self._cwd, thinking_level=self._thinking_level, tools=self._tools
         )
         self._runtime.provider = self._provider
         self._runtime.session = self._session

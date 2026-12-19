@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from kon import get_config_dir
 
@@ -74,10 +74,8 @@ class ThinkingLevelChangeEntry(EntryBase):
 class ModelChangeEntry(EntryBase):
     type: Literal["model_change"] = "model_change"
     model_id: str
+    provider: str | None = None
     base_url: str | None = None
-    # Legacy field from provider-based sessions. Still parsed from old
-    # files, but excluded from serialization so it is never re-written.
-    provider: str | None = Field(default=None, exclude=True)
 
 
 class CompactionEntry(EntryBase):
@@ -204,6 +202,7 @@ class Session:
         session_file: Path | None = None,
         persist: bool = True,
         initial_model_id: str | None = None,
+        initial_provider: str | None = None,
         initial_base_url: str | None = None,
         initial_thinking_level: str = "high",
     ):
@@ -220,6 +219,7 @@ class Session:
 
         # Initial settings (used as fallback when no entries exist)
         self._initial_model_id = initial_model_id
+        self._initial_provider = initial_provider
         self._initial_base_url = initial_base_url
         self._initial_thinking_level = initial_thinking_level
 
@@ -334,12 +334,15 @@ class Session:
         self._append_entry(entry)
         return entry.id
 
-    def append_model_change(self, model_id: str, base_url: str | None = None) -> str:
+    def append_model_change(
+        self, model_id: str, provider: str | None = None, base_url: str | None = None
+    ) -> str:
         entry = ModelChangeEntry(
             id=self._generate_entry_id(),
             parent_id=self._leaf_id,
             timestamp=_now_iso(),
             model_id=model_id,
+            provider=provider,
             base_url=base_url,
         )
         self._append_entry(entry)
@@ -577,21 +580,20 @@ class Session:
         return self._initial_thinking_level
 
     @property
-    def model(self) -> tuple[str, str | None] | None:
+    def model(self) -> tuple[str | None, str] | None:
         for entry in reversed(self.active_entries):
             if isinstance(entry, ModelChangeEntry):
-                return (entry.model_id, entry.base_url)
-
-        # Fallback to the creation-time model even when no base URL was
-        # recorded; callers treat a None base URL as "use the default".
+                return (entry.provider, entry.model_id)
         if self._initial_model_id:
-            return (self._initial_model_id, self._initial_base_url)
+            return (self._initial_provider, self._initial_model_id)
         return None
 
-    def set_model(self, model_id: str, base_url: str | None = None) -> None:
-        if self.model == (model_id, base_url):
+    def set_model(
+        self, model_id: str, provider: str | None = None, base_url: str | None = None
+    ) -> None:
+        if self.model == (provider, model_id):
             return
-        self.append_model_change(model_id, base_url)
+        self.append_model_change(model_id, provider, base_url)
 
     def set_thinking_level(self, thinking_level: str) -> None:
         if self.thinking_level == thinking_level:
@@ -604,6 +606,7 @@ class Session:
         cwd: str,
         persist: bool = True,
         model_id: str | None = None,
+        provider: str | None = None,
         base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
@@ -617,6 +620,7 @@ class Session:
             cwd=cwd,
             persist=persist,
             initial_model_id=model_id,
+            initial_provider=provider,
             initial_base_url=base_url,
             initial_thinking_level=thinking_level,
         )
@@ -697,8 +701,8 @@ class Session:
         return session
 
     @classmethod
-    def last_used_model(cls, cwd: str) -> tuple[str, str | None] | None:
-        """Model from the most recently modified session, if any."""
+    def last_used_model(cls, cwd: str) -> tuple[str | None, str] | None:
+        """(provider, model_id) from the most recently modified session, if any."""
         try:
             files = list(cls.get_sessions_dir(cwd).glob("*.jsonl"))
             if not files:
@@ -712,6 +716,7 @@ class Session:
         cls,
         cwd: str,
         model_id: str | None = None,
+        provider: str | None = None,
         base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
@@ -857,6 +862,7 @@ class Session:
         cls,
         cwd: str = ".",
         model_id: str | None = None,
+        provider: str | None = None,
         base_url: str | None = None,
         thinking_level: str = "high",
         system_prompt: str | None = None,
@@ -866,6 +872,7 @@ class Session:
             cwd,
             persist=False,
             model_id=model_id,
+            provider=provider,
             base_url=base_url,
             thinking_level=thinking_level,
             system_prompt=system_prompt,
