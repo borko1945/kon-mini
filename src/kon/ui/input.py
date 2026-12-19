@@ -133,10 +133,11 @@ class Kon(TextArea):
     async def _on_key(self, event: events.Key) -> None:
         box = next((a for a in self.ancestors if hasattr(a, "_handle_history_search_key")), None)
         history = getattr(box, "_history", None)
+        handler = box._handle_history_search_key  # pyright: ignore[reportAttributeAccessIssue]
         if (
             box is not None
             and (event.key == "ctrl+r" or (history is not None and history.is_searching))
-            and getattr(box, "_handle_history_search_key")(event)
+            and handler(event)
         ):
             event.prevent_default()
             return
