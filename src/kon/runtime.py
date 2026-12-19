@@ -57,6 +57,134 @@ def _same_base_url(left: str | None, right: str | None) -> bool:
     return (left or "").rstrip("/") == (right or "").rstrip("/")
 
 
+@dataclass
+class InitialModelSelection:
+    model: str | None
+    base_url: str | None
+    discovered: dict[str, Model]
+    # Whether starting on this model should become the global last-used
+    # model. Fallbacks never overwrite a stored global model that was
+    # merely undiscoverable this run.
+    persist: bool
+
+
+@dataclass
+class _InitialModelContext:
+    explicit_model: str | None
+    session_model: str | None
+    base_url: str | None
+    discovered: dict[str, Model]
+    configured: str
+    stored_base_url: str
+    explicit_base_url: str | None
+
+
+class InitialModelSelector:
+    """Pick the initial model for a session, trying strategies in order."""
+
+    def __init__(
+        self,
+        *,
+        cwd: str,
+        explicit_model: str | None,
+        explicit_base_url: str | None,
+        api_key: str | None,
+        auth_mode: AuthMode,
+        fallback_base_url: str | None,
+    ) -> None:
+        self.cwd = cwd
+        self.explicit_model = explicit_model
+        self.explicit_base_url = explicit_base_url
+        self.api_key = api_key
+        self.auth_mode: AuthMode = auth_mode
+        self.fallback_base_url = fallback_base_url
+
+    def select(
+        self, *, session_model: str | None, session_base_url: str | None
+    ) -> InitialModelSelection:
+        base_url = self.explicit_base_url or session_base_url or self.fallback_base_url
+        ctx = _InitialModelContext(
+            explicit_model=self.explicit_model,
+            session_model=session_model,
+            base_url=base_url,
+            discovered=self._discover(base_url),
+            configured=kon_config.llm.last_used_model,
+            stored_base_url=getattr(kon_config.llm, "last_used_base_url", ""),
+            explicit_base_url=self.explicit_base_url,
+        )
+        for strategy in (
+            self._from_explicit,
+            self._from_session,
+            self._from_global,
+            self._from_local_session,
+            self._from_first_discovered,
+        ):
+            if (selection := strategy(ctx)) is not None:
+                return selection
+        return InitialModelSelection(None, base_url, ctx.discovered, False)
+
+    def _discover(self, base_url: str | None) -> dict[str, Model]:
+        if not base_url:
+            return {}
+        return {
+            m.id: m
+            for m in discover_models(
+                base_url=base_url, api_key=self.api_key, auth_mode=self.auth_mode
+            )
+        }
+
+    def _from_explicit(self, ctx: _InitialModelContext) -> InitialModelSelection | None:
+        if ctx.explicit_model:
+            return InitialModelSelection(ctx.explicit_model, ctx.base_url, ctx.discovered, True)
+        return None
+
+    def _from_session(self, ctx: _InitialModelContext) -> InitialModelSelection | None:
+        if ctx.session_model:
+            return InitialModelSelection(ctx.session_model, ctx.base_url, ctx.discovered, True)
+        return None
+
+    def _from_global(self, ctx: _InitialModelContext) -> InitialModelSelection | None:
+        if not ctx.configured:
+            return None
+        if ctx.configured in ctx.discovered:
+            return InitialModelSelection(ctx.configured, ctx.base_url, ctx.discovered, True)
+        # The last used model belongs to a different endpoint than the
+        # resolved one (e.g. it was used via --base-url); rediscover from
+        # its stored endpoint instead of falling back to another model.
+        if (
+            not ctx.explicit_base_url
+            and ctx.stored_base_url
+            and not _same_base_url(ctx.stored_base_url, ctx.base_url)
+        ):
+            stored_discovered = self._discover(ctx.stored_base_url)
+            if ctx.configured in stored_discovered:
+                ctx.discovered = stored_discovered
+                ctx.base_url = ctx.stored_base_url
+                return InitialModelSelection(ctx.configured, ctx.base_url, ctx.discovered, True)
+        return None
+
+    def _from_local_session(self, ctx: _InitialModelContext) -> InitialModelSelection | None:
+        last = Session.last_used_model(self.cwd)
+        if last and last[0] in ctx.discovered:
+            return InitialModelSelection(
+                last[0],
+                ctx.explicit_base_url or last[1] or ctx.base_url,
+                ctx.discovered,
+                persist=not ctx.configured,
+            )
+        return None
+
+    def _from_first_discovered(self, ctx: _InitialModelContext) -> InitialModelSelection | None:
+        if ctx.discovered:
+            return InitialModelSelection(
+                next(iter(ctx.discovered)),
+                ctx.base_url,
+                ctx.discovered,
+                persist=not ctx.configured,
+            )
+        return None
+
+
 class ConversationRuntime:
     def __init__(
         self,
@@ -95,11 +223,11 @@ class ConversationRuntime:
     def _lookup_model(self, model_id: str) -> Model | None:
         return self._discovered.get(model_id)
 
-    def _persist_last_used_model(self, model_id: str | None) -> None:
+    def _persist_last_used_model(self, model_id: str | None, base_url: str | None = None) -> None:
         if not model_id:
             return
         try:
-            set_last_used_model(model_id)
+            set_last_used_model(model_id, base_url)
         except Exception:
             pass
 
@@ -158,7 +286,7 @@ class ConversationRuntime:
         session: Session | None = None
         context = Context.load(self.cwd)
         self.context = context
-        model = self.model
+        session_model: str | None = None
         session_base_url: str | None = None
         thinking_level = self.thinking_level
 
@@ -167,51 +295,33 @@ class ConversationRuntime:
             if session.entries:
                 model_info = session.model
                 if model_info:
-                    model, session_base_url = model_info
+                    session_model, session_base_url = model_info
                 thinking_level = session.thinking_level
         elif continue_recent:
             session = Session.continue_recent(
                 self.cwd,
-                model_id=model,
+                model_id=self.model,
                 thinking_level=thinking_level,
                 system_prompt=self.resolve_system_prompt(None, context=context),
             )
             if session.entries:
                 model_info = session.model
                 if model_info:
-                    model, session_base_url = model_info
+                    session_model, session_base_url = model_info
                 thinking_level = session.thinking_level
 
-        effective_base_url = (
-            self.explicit_base_url or session_base_url or self._resolved_base_url()
-        )
-        # Models are autodiscovered from the effective endpoint only;
-        # with no endpoint configured there are no models to offer.
-        self._discovered = (
-            {
-                m.id: m
-                for m in discover_models(
-                    base_url=effective_base_url, api_key=self.api_key, auth_mode=self.auth_mode
-                )
-            }
-            if effective_base_url
-            else {}
-        )
-        if model is None and not resume_session and not continue_recent:
-            # Prefer the configured last used model, then the last used
-            # model from the most recent session, else the first discovered.
-            configured = kon_config.llm.last_used_model
-            if configured and configured in self._discovered:
-                model = configured
-            else:
-                last = Session.last_used_model(self.cwd)
-                if last and last[0] in self._discovered:
-                    model, session_base_url = last
-                    effective_base_url = (
-                        self.explicit_base_url or session_base_url or effective_base_url
-                    )
-                elif self._discovered:
-                    model = next(iter(self._discovered))
+        selection = InitialModelSelector(
+            cwd=self.cwd,
+            explicit_model=self.model,
+            explicit_base_url=self.explicit_base_url,
+            api_key=self.api_key,
+            auth_mode=self.auth_mode,
+            fallback_base_url=self._resolved_base_url(),
+        ).select(session_model=session_model, session_base_url=session_base_url)
+        model = selection.model
+        effective_base_url = selection.base_url
+        self._discovered = selection.discovered
+
         provider: BaseProvider | None = None
         provider_error: str | None = None
         if model is None:
@@ -252,8 +362,12 @@ class ConversationRuntime:
         self.session = session
         self.agent = self._new_agent(provider, session, context) if provider and session else None
         self._sync_provider_session_id()
-        if provider and model:
-            self._persist_last_used_model(model)
+        # Persist even when provider creation failed, so the next
+        # session (e.g. in a new directory) still starts on this model.
+        # Fallback selections do not overwrite a stored global last-used
+        # model that was merely undiscoverable this run.
+        if model and selection.persist:
+            self._persist_last_used_model(model, effective_base_url)
 
         return RuntimeInitResult(provider_error=provider_error)
 
@@ -324,7 +438,7 @@ class ConversationRuntime:
             self.session.set_model(model.id, target_base_url)
         if self.agent and self.provider:
             self.agent.provider = self.provider
-        self._persist_last_used_model(model.id)
+        self._persist_last_used_model(model.id, target_base_url)
 
     def set_thinking_level(self, level: str) -> None:
         if self.provider is None:
