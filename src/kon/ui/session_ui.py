@@ -217,7 +217,7 @@ class SessionUIMixin:
         model_info = session.model
         if model_info:
             model_id, _base_url = model_info
-            info_bar.set_model(model_id)
+            info_bar.set_model(model_id, self._runtime.context_window_for(model_id))
 
         info_bar.set_thinking_level(self._runtime.thinking_level)
 

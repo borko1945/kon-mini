@@ -289,8 +289,10 @@ class InfoBar(Vertical):
         self._context_tokens = context_tokens if context_tokens > 0 else None
         self._label_row1_right.update(self._format_row1_right())
 
-    def set_model(self, model: str) -> None:
+    def set_model(self, model: str, context_window: int | None = None) -> None:
         self._model = model
+        self._context_window = context_window or config.agent.default_context_window
+        self._label_row1_right.update(self._format_row1_right())
         self._label_row2_right.update(self._format_row2_right())
 
     def set_git_branch(self, branch: str) -> None:

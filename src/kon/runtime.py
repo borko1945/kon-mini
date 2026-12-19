@@ -94,6 +94,10 @@ class ConversationRuntime:
     def _lookup_model(self, model_id: str) -> Model | None:
         return self._discovered.get(model_id)
 
+    def context_window_for(self, model_id: str) -> int | None:
+        model_info = self._lookup_model(model_id)
+        return model_info.context_window if model_info else None
+
     def _max_tokens_for(self, model_id: str) -> int:
         model_info = self._lookup_model(model_id)
         return model_info.max_tokens if model_info else DEFAULT_MAX_TOKENS

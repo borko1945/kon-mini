@@ -407,7 +407,9 @@ class Kon(
         self._flush_launch_warnings(chat)
 
         info_bar = self.query_one("#info-bar", InfoBar)
-        info_bar.set_model(self._runtime.model)
+        info_bar.set_model(
+            self._runtime.model, self._runtime.context_window_for(self._runtime.model)
+        )
         info_bar.set_thinking_level(self._runtime.thinking_level)
 
         if (

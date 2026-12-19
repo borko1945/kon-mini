@@ -392,3 +392,13 @@ def test_initialize_prefers_last_used_model(tmp_path, monkeypatch):
 
     assert result.provider_error is None
     assert runtime.model == "model-b"
+
+
+def test_context_window_for_returns_discovered_window():
+    runtime = _runtime_with_provider(
+        _FakeProvider(ProviderConfig(base_url="https://api.example.com/v1", model="model-a"))
+    )
+    discovered = _model("muse-glimmer-1.5-30b-xtx-vulkan", "https://api.example.com/v1")
+    runtime._discovered = {discovered.id: discovered}
+    assert runtime.context_window_for(discovered.id) == 1048576
+    assert runtime.context_window_for("unknown") is None
