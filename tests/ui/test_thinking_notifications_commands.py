@@ -95,14 +95,7 @@ class FakeCommands(CommandsMixin):
         self._session = cast(Any, FakeSession())
         self._thinking_level = "low"
         self._selection_mode = None
-        self._runtime = ConversationRuntime(
-            cwd=".",
-            model="fake-model",
-            api_key=None,
-            base_url=None,
-            thinking_level=self._thinking_level,
-            tools=[],
-        )
+        self._runtime = ConversationRuntime(cwd=".", thinking_level=self._thinking_level, tools=[])
         self._runtime.provider = self._provider
         self._runtime.session = self._session
 

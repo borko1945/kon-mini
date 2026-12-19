@@ -8,7 +8,6 @@ from .version import DISPLAY_VERSION
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Kon")
-    parser.add_argument("--model", "-m", help="Model to use")
     parser.add_argument(
         "--prompt",
         "-p",
@@ -17,13 +16,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Run a single prompt non-interactively, then exit "
         "(omit the value or pipe stdin to read the prompt from stdin)",
-    )
-    parser.add_argument("--api-key", "-k", help="API key")
-    parser.add_argument("--base-url", "-u", help="Base URL for API")
-    parser.add_argument(
-        "--auth-mode",
-        choices=("auto", "required", "none"),
-        help="Auth mode for OpenAI-compatible endpoints",
     )
     parser.add_argument(
         "--insecure-skip-verify",
@@ -81,16 +73,7 @@ def main() -> None:
         from .headless import run_headless
 
         raise SystemExit(
-            asyncio.run(
-                run_headless(
-                    prompt_arg=args.prompt,
-                    model=args.model,
-                    api_key=args.api_key,
-                    base_url=args.base_url,
-                    auth_mode=args.auth_mode,
-                    extra_tools=extra_tools,
-                )
-            )
+            asyncio.run(run_headless(prompt_arg=args.prompt, extra_tools=extra_tools))
         )
 
     from .ui.launch import run_tui

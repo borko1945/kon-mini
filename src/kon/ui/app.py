@@ -37,7 +37,6 @@ from ..context.skills import (
 )
 from ..debug_trace import trace
 from ..llm import BaseProvider
-from ..llm.base import AuthMode
 from ..permissions import ApprovalResponse
 from ..runtime import ConversationRuntime
 from ..session import Session
@@ -111,27 +110,17 @@ class Kon(
     def __init__(
         self,
         cwd: str | None = None,
-        model: str | None = None,
-        api_key: str | None = None,
-        base_url: str | None = None,
         resume_session: str | None = None,
         continue_recent: bool = False,
         thinking_level: str | None = None,
         extra_tools: list[str] | None = None,
-        auth_mode: AuthMode | None = None,
     ):
         super().__init__()
         self.theme = self._resolve_ansi_theme()
         self._cwd = cwd or os.getcwd()
-        initial_model = model
-        self._api_key = api_key
-        # The runtime applies config's default_base_url (then KON_BASE_URL)
-        # for every model, including an explicitly passed --model.
-        self._base_url = base_url or None
         self._resume_session = resume_session
         self._continue_recent = continue_recent
         initial_thinking_level = thinking_level or config.llm.default_thinking_level
-        self._auth_mode: AuthMode = auth_mode or config.llm.auth.mode
         self._is_running = False
         self._last_ctrl_c_time = 0.0
         self._last_ctrl_d_time = 0.0
@@ -176,13 +165,7 @@ class Kon(
             )
 
         self._runtime = ConversationRuntime(
-            cwd=self._cwd,
-            model=initial_model,
-            api_key=self._api_key,
-            base_url=self._base_url,
-            thinking_level=initial_thinking_level,
-            tools=self._tools,
-            auth_mode=self._auth_mode,
+            cwd=self._cwd, thinking_level=initial_thinking_level, tools=self._tools
         )
 
     def compose(self) -> ComposeResult:
@@ -194,7 +177,7 @@ class Kon(
         yield TreeSelector(id="tree-selector")
         yield InfoBar(
             cwd=self._cwd,
-            model=self._runtime.model,
+            model=self._runtime.model or "",
             thinking_level=self._runtime.thinking_level,
             hide_thinking=self._hide_thinking,
             id="info-bar",
@@ -207,7 +190,7 @@ class Kon(
 
     @property
     def _model(self) -> str:
-        return self._runtime.model
+        return self._runtime.model or ""
 
     @_model.setter
     def _model(self, value: str) -> None:
@@ -398,6 +381,8 @@ class Kon(
             for path, message in self._runtime.context.skill_warnings:
                 self._add_launch_warning(f"Skill warning in {format_path(path)}: {message}")
 
+        for warning in init_result.warnings:
+            self._add_launch_warning(warning, severity="warning")
         if init_result.provider_error:
             self._add_launch_warning(init_result.provider_error, severity="error")
 

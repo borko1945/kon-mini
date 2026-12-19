@@ -18,15 +18,15 @@ def test_no_provider_flag():
     assert not hasattr(args, "provider")
 
 
-def test_auth_mode_flag():
-    assert build_parser().parse_args(["--auth-mode", "none"]).auth_mode == "none"
-    assert build_parser().parse_args([]).auth_mode is None
-
-
-def test_option_after_bare_prompt_falls_back_to_stdin():
-    args = build_parser().parse_args(["-p", "-m", "x"])
-    assert args.prompt == "-"
-    assert args.model == "x"
+def test_removed_startup_flags_are_rejected():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--model", "x"])
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--api-key", "x"])
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--base-url", "x"])
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--auth-mode", "none"])
 
 
 @pytest.mark.parametrize("flag", [["-c"], ["-r", "abc123"]])

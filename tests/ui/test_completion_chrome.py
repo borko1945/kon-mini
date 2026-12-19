@@ -142,14 +142,7 @@ class FakeKon:
         self.info_bar = FakeInfoBar()
         self.completion_list = FakeCompletionList(selected_item, visible=completion_visible)
         self.input_box = FakeInputBox()
-        self._runtime = ConversationRuntime(
-            cwd=".",
-            model="fake-model",
-            api_key=None,
-            base_url=None,
-            thinking_level="off",
-            tools=[],
-        )
+        self._runtime = ConversationRuntime(cwd=".", thinking_level="off", tools=[])
         self._selection_mode: SelectionMode | None = None
         self._settings_active = False
         self._settings_selected_value: str | None = None

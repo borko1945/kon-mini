@@ -18,19 +18,19 @@ class ModelCommands(CommandSupport):
         # Filter out hidden models, but always keep the currently active model
         # so its selection state is visible in the picker.
         if hidden:
-            models = [m for m in models if m.id not in hidden or m.id == self._runtime.model]
+            models = [
+                m
+                for m in models
+                if (m.id not in hidden and m.key not in hidden) or m.key == self._runtime.model
+            ]
         if not models:
             self.notify("No models configured", title="Models", timeout=3, severity="warning")
             return
 
-        models.sort(key=lambda m: m.id)
-
         items: list[ListItem] = []
         for m in models:
-            # All discovered models share one endpoint, so the caption
-            # only carries per-model capability information.
             caption = "[no-vision]" if not m.supports_images else ""
-            label = f"{m.id} ✓" if m.id == self._runtime.model else m.id
+            label = f"{m.key} ✓" if m.key == self._runtime.model else m.key
             items.append(ListItem(value=m, label=label, description=caption))
 
         self._show_selection_picker(items, SelectionMode.MODEL)
@@ -46,6 +46,6 @@ class ModelCommands(CommandSupport):
             return
         self._sync_runtime_state()
 
-        info_bar.set_model(model.id, model.context_window)
+        info_bar.set_model(model.key, model.context_window)
 
-        chat.add_info_message(f"Model changed to {model.id}")
+        chat.add_info_message(f"Model changed to {model.key}")

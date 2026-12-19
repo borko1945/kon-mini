@@ -3,14 +3,32 @@ from io import StringIO
 
 import pytest
 
+from kon import config as kon_config
 from kon import get_config
+from kon.config import Provider
 from kon.core.types import AssistantMessage, StopReason, TextContent
 from kon.events import AgentEndEvent, ErrorEvent, ToolApprovalEvent, TurnEndEvent
 from kon.headless import _exit_code, render_run, resolve_prompt, run_headless
+from kon.llm.models import Model
 from kon.llm.providers.mock import MockProvider
 from kon.loop import Agent
 from kon.permissions import ApprovalResponse
 from kon.session import Session
+
+
+@pytest.fixture(autouse=True)
+def _provider(monkeypatch):
+    kon_config.llm.providers = [
+        Provider(name="test", base_url="http://localhost:8000/v1", api_key="k")
+    ]
+    kon_config.llm.last_used_provider = ""
+    kon_config.llm.last_used_model = ""
+    monkeypatch.setattr(
+        "kon.providers.discover_models",
+        lambda **kwargs: [
+            Model(id="test-model", provider="test", base_url="http://localhost:8000/v1")
+        ],
+    )
 
 
 async def _emit(events):
@@ -19,14 +37,7 @@ async def _emit(events):
 
 
 async def _run_headless(prompt_arg, *, extra_tools=None):
-    return await run_headless(
-        prompt_arg=prompt_arg,
-        model="test-model",
-        api_key=None,
-        base_url=None,
-        auth_mode=None,
-        extra_tools=extra_tools,
-    )
+    return await run_headless(prompt_arg=prompt_arg, extra_tools=extra_tools)
 
 
 def test_resolve_prompt_literal_strips():
@@ -161,15 +172,12 @@ async def test_run_headless_empty_prompt_returns_2(capsys):
 
 
 @pytest.mark.asyncio
-async def test_run_headless_init_exception_returns_2(capsys):
-    code = await run_headless(
-        prompt_arg="hi",
-        model="definitely-not-a-model",
-        api_key=None,
-        base_url=None,
-        auth_mode=None,
-        extra_tools=None,
-    )
+async def test_run_headless_init_exception_returns_2(monkeypatch, capsys):
+    def _boom(config):
+        raise RuntimeError("init boom")
+
+    monkeypatch.setattr("kon.runtime.create_provider", _boom)
+    code = await run_headless(prompt_arg="hi", extra_tools=None)
 
     assert code == 2
     assert "error:" in capsys.readouterr().err

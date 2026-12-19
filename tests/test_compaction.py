@@ -374,14 +374,7 @@ class _TestCommandsApp(CommandsMixin):
         )
         self._is_running = False
         self._chat = chat
-        self._runtime = ConversationRuntime(
-            cwd=str(session.cwd),
-            model="mock-model",
-            api_key=None,
-            base_url=None,
-            thinking_level="high",
-            tools=[],
-        )
+        self._runtime = ConversationRuntime(cwd=str(session.cwd), thinking_level="high", tools=[])
         self._runtime.provider = self._provider
         self._runtime.session = self._session
         self._runtime.agent = self._agent

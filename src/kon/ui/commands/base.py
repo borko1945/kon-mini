@@ -19,12 +19,10 @@ class CommandSupport:
     """Attributes and helpers every command mixin can rely on."""
 
     _cwd: str
-    _api_key: str | None
     _agent: Any
     _is_running: bool
     _selection_mode: Any
     _tools: list
-    _auth_mode: Any
     _runtime: ConversationRuntime
 
     # Methods from App - declared for type checking

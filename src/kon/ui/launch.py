@@ -75,13 +75,9 @@ def _print_exit_message(
 
 def run_tui(args: argparse.Namespace, *, extra_tools: list[str] | None) -> None:
     app = Kon(
-        model=args.model,
-        api_key=args.api_key,
-        base_url=args.base_url,
         resume_session=args.resume_session,
         continue_recent=args.continue_recent,
         extra_tools=extra_tools,
-        auth_mode=args.auth_mode,
     )
     app.run()
 

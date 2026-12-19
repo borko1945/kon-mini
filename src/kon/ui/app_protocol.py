@@ -12,8 +12,6 @@ class Kon(Protocol):
     VERSION: str
     _cwd: str
     _model: str
-    _api_key: str | None
-    _base_url: str | None
     _thinking_level: str
     _hide_thinking: bool
     _selection_mode: SelectionMode | None

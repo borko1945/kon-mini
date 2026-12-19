@@ -61,12 +61,7 @@ class _TestCommandsApp(CommandsMixin):
         self._is_running = False
         self._tools = []
         self._runtime = ConversationRuntime(
-            cwd=self._cwd,
-            model=self._model,
-            api_key=self._api_key,
-            base_url=None,
-            thinking_level=self._thinking_level,
-            tools=self._tools,
+            cwd=self._cwd, thinking_level=self._thinking_level, tools=self._tools
         )
         self._runtime.provider = self._provider
         self._runtime.session = self._session
@@ -269,6 +264,7 @@ def test_clear_conversation_creates_session_with_persisted_system_prompt(monkeyp
         cwd,
         persist=True,
         model_id=None,
+        provider=None,
         base_url=None,
         thinking_level="high",
         system_prompt=None,
@@ -279,6 +275,7 @@ def test_clear_conversation_creates_session_with_persisted_system_prompt(monkeyp
             cwd,
             persist=persist,
             model_id=model_id,
+            provider=provider,
             base_url=base_url,
             thinking_level=thinking_level,
             system_prompt=system_prompt,

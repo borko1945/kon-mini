@@ -7,7 +7,6 @@ from kon import config, get_config
 
 from .core.types import StopReason, TextContent
 from .events import AgentEndEvent, ErrorEvent, Event, ToolApprovalEvent, TurnEndEvent
-from .llm.base import AuthMode
 from .permissions import ApprovalResponse
 from .runtime import ConversationRuntime
 from .tools import resolve_tools
@@ -55,15 +54,7 @@ async def render_run(
     return stop
 
 
-async def run_headless(
-    *,
-    prompt_arg: str,
-    model: str | None,
-    api_key: str | None,
-    base_url: str | None,
-    auth_mode: AuthMode | None,
-    extra_tools: list[str] | None,
-) -> int:
+async def run_headless(*, prompt_arg: str, extra_tools: list[str] | None = None) -> int:
     prompt = resolve_prompt(prompt_arg, stdin=sys.stdin)
     if not prompt:
         print("error: empty prompt", file=sys.stderr)
@@ -75,29 +66,17 @@ async def run_headless(
     cfg.permissions.mode = "auto"
 
     try:
-        initial_model = model
-        # The runtime applies config's default_base_url (then KON_BASE_URL)
-        # for every model, including an explicitly passed --model.
-        base = base_url or None
         thinking = config.llm.default_thinking_level
-        auth = auth_mode or config.llm.auth.mode
-
         tools, unknown = resolve_tools(extra_tools)
         for name in unknown:
             print(f"warning: unknown tool: {name!r}", file=sys.stderr)
 
-        runtime = ConversationRuntime(
-            cwd=os.getcwd(),
-            model=initial_model,
-            api_key=api_key,
-            base_url=base,
-            thinking_level=thinking,
-            tools=tools,
-            auth_mode=auth,
-        )
+        runtime = ConversationRuntime(cwd=os.getcwd(), thinking_level=thinking, tools=tools)
 
         try:
             init = runtime.initialize()
+            for warning in init.warnings:
+                print(f"warning: {warning}", file=sys.stderr)
             if init.provider_error:
                 print(f"error: {init.provider_error}", file=sys.stderr)
                 return 2
