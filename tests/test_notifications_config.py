@@ -24,7 +24,6 @@ def test_notifications_can_be_enabled(tmp_path, monkeypatch):
 config_version = 4
 
 [llm]
-default_model = "test-model"
 default_thinking_level = "high"
 
 [llm.system_prompt]

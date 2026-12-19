@@ -21,7 +21,7 @@ async def _emit(events):
 async def _run_headless(prompt_arg, *, extra_tools=None):
     return await run_headless(
         prompt_arg=prompt_arg,
-        model=None,
+        model="test-model",
         api_key=None,
         base_url=None,
         auth_mode=None,

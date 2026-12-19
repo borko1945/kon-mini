@@ -18,52 +18,52 @@ from kon import (
 def test_config_proxy_delegates_to_get_config():
     """Test that the module-level config proxy delegates to get_config()."""
     cfg = get_config()
-    assert config.llm.default_model == cfg.llm.default_model
+    assert config.llm.default_thinking_level == cfg.llm.default_thinking_level
     assert config.ui.colors.dim == cfg.ui.colors.dim
 
 
 def test_set_config_injects_custom_config():
     """Test that set_config() allows injecting a custom config."""
-    original_model = config.llm.default_model
+    original_model = config.llm.default_thinking_level
 
-    custom_data = {"llm": {"default_model": "test-model-123"}}
+    custom_data = {"llm": {"default_thinking_level": "high"}}
     custom_config = Config(custom_data)
     set_config(custom_config)
 
     try:
-        assert config.llm.default_model == "test-model-123"
-        assert get_config().llm.default_model == "test-model-123"
+        assert config.llm.default_thinking_level == "high"
+        assert get_config().llm.default_thinking_level == "high"
     finally:
         reset_config()
 
-    assert config.llm.default_model == original_model
+    assert config.llm.default_thinking_level == original_model
 
 
 def test_reset_config_clears_cache():
     """Test that reset_config() clears the cached config."""
-    original_model = config.llm.default_model
+    original_model = config.llm.default_thinking_level
 
-    custom_data = {"llm": {"default_model": "temporary-model"}}
+    custom_data = {"llm": {"default_thinking_level": "medium"}}
     set_config(Config(custom_data))
 
-    assert config.llm.default_model == "temporary-model"
+    assert config.llm.default_thinking_level == "medium"
 
     reset_config()
 
-    assert config.llm.default_model == original_model
+    assert config.llm.default_thinking_level == original_model
 
 
 def test_reload_config_reloads_from_file():
     """Test that reload_config() reloads the config from file."""
-    custom_data = {"llm": {"default_model": "will-be-replaced"}}
+    custom_data = {"llm": {"default_thinking_level": "low"}}
     set_config(Config(custom_data))
 
-    assert config.llm.default_model == "will-be-replaced"
+    assert config.llm.default_thinking_level == "low"
 
     reloaded = reload_config()
 
-    assert reloaded.llm.default_model != "will-be-replaced"
-    assert config.llm.default_model == reloaded.llm.default_model
+    assert reloaded.llm.default_thinking_level != "will-be-replaced"
+    assert config.llm.default_thinking_level == reloaded.llm.default_thinking_level
 
 
 def test_set_permissions_mode_updates_existing_context(tmp_path, monkeypatch):
@@ -102,10 +102,7 @@ def test_config_injection_for_testing():
 @pytest.fixture
 def custom_config():
     """Fixture that provides a custom config and resets after test."""
-    test_data = {
-        "llm": {"default_model": "fixture-model", "default_thinking_level": "high"},
-        "ui": {"theme": "catppuccin-latte"},
-    }
+    test_data = {"llm": {"default_thinking_level": "high"}, "ui": {"theme": "catppuccin-latte"}}
     test_config = Config(test_data)
     set_config(test_config)
     yield test_config
@@ -114,6 +111,6 @@ def custom_config():
 
 def test_config_with_fixture(custom_config):
     """Test using a pytest fixture for config injection."""
-    assert config.llm.default_model == "fixture-model"
+    assert config.llm.default_thinking_level == "high"
     assert config.llm.default_thinking_level == "high"
     assert config.ui.colors.accent == "#1e66f5"

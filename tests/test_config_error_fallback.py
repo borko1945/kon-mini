@@ -17,7 +17,7 @@ def test_invalid_toml_falls_back_to_defaults_and_records_warning(tmp_path, monke
     cfg = get_config()
 
     assert isinstance(cfg, Config)
-    assert cfg.llm.default_model == "gpt-4o-mini"
+    assert not hasattr(cfg.llm, "default_model")
     assert cfg.llm.default_thinking_level == "low"
 
     warnings = consume_config_warnings()

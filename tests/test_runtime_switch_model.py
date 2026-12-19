@@ -337,7 +337,7 @@ def test_initialize_discovers_models_for_effective_base_url(tmp_path, monkeypatc
     assert "model-b" in {m.id for m in runtime.list_models()}
 
 
-def test_initialize_discovers_from_sdk_default_when_no_base_url(tmp_path, monkeypatch):
+def test_initialize_skips_discovery_without_base_url(tmp_path, monkeypatch):
     monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
     calls = []
 
@@ -357,9 +357,38 @@ def test_initialize_discovers_from_sdk_default_when_no_base_url(tmp_path, monkey
     )
     runtime.initialize()
 
-    from kon.runtime import SDK_DEFAULT_BASE_URL
-
-    assert calls[0]["base_url"] == SDK_DEFAULT_BASE_URL
+    assert calls == []
     # The provider itself still relies on the SDK default (base_url None).
     assert runtime.provider is not None
     assert runtime.provider.config.base_url is None
+
+
+def test_initialize_prefers_last_used_model(tmp_path, monkeypatch):
+    monkeypatch.setattr("kon.session.Session.get_sessions_dir", lambda cwd: tmp_path)
+    saved = Session.create(
+        "/test/project", model_id="model-b", thinking_level="high", system_prompt="prompt"
+    )
+    saved.append_model_change("model-b", "https://api.example.com/v1")
+    assert saved.session_file is not None
+    saved.ensure_persisted()
+
+    monkeypatch.setattr(
+        "kon.runtime.discover_models",
+        lambda **kwargs: [
+            _model("model-a", "https://api.example.com/v1"),
+            _model("model-b", "https://api.example.com/v1"),
+        ],
+    )
+    monkeypatch.setattr("kon.runtime.create_provider", lambda config: _FakeProvider(config))
+    runtime = ConversationRuntime(
+        cwd=str(tmp_path),
+        model=None,
+        api_key=None,
+        base_url="https://api.example.com/v1",
+        thinking_level="high",
+        tools=[],
+    )
+    result = runtime.initialize()
+
+    assert result.provider_error is None
+    assert runtime.model == "model-b"

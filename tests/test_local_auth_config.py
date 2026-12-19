@@ -23,7 +23,6 @@ def test_local_auth_modes_can_be_overridden(tmp_path, monkeypatch):
 config_version = 4
 
 [llm]
-default_model = "test-model"
 default_thinking_level = "high"
 
 [llm.auth]

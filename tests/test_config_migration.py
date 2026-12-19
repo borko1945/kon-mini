@@ -122,7 +122,6 @@ def test_current_version_config_is_not_rewritten(tmp_path, monkeypatch):
         "[meta]\n"
         f"config_version = {CURRENT_CONFIG_VERSION}\n\n"
         "[llm]\n"
-        'default_model = "custom-model"\n\n'
         "[llm.system_prompt]\n"
         'content = "custom prompt"\n'
     )
@@ -133,7 +132,6 @@ def test_current_version_config_is_not_rewritten(tmp_path, monkeypatch):
     reset_config()
     cfg = get_config()
 
-    assert cfg.llm.default_model == "custom-model"
     assert cfg.llm.system_prompt.content == "custom prompt"
     assert config_file.read_text(encoding="utf-8") == original_text
     assert list(config_dir.glob("config.toml.bak.*")) == []
@@ -197,7 +195,6 @@ def test_v1_llm_system_prompt_keys_migrate_to_nested_section(tmp_path, monkeypat
 config_version = 1
 
 [llm]
-default_model = "legacy-model"
 system_prompt_git_context = true
 system_prompt = "legacy prompt"
 """.strip()
@@ -210,7 +207,6 @@ system_prompt = "legacy prompt"
     reset_config()
     cfg = get_config()
 
-    assert cfg.llm.default_model == "legacy-model"
     assert cfg.llm.system_prompt.content.startswith(
         "You are an expert coding assistant called Kon."
     )
