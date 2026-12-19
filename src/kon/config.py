@@ -96,6 +96,7 @@ class TLSConfig(BaseModel):
 class LLMConfig(BaseModel):
     default_base_url: str = ""
     last_used_model: str = ""
+    last_used_base_url: str = ""
     default_thinking_level: str
     system_prompt: SystemPromptConfig
     tool_call_idle_timeout_seconds: float = 180
@@ -651,7 +652,7 @@ def set_theme(theme: str) -> Config:
     return reload_config()
 
 
-def set_last_used_model(model_id: str) -> Config:
+def set_last_used_model(model_id: str, base_url: str | None = None) -> Config:
     config_file = _ensure_config_file()
     data = _read_config_data(config_file)
 
@@ -661,6 +662,8 @@ def set_last_used_model(model_id: str) -> Config:
         data["llm"] = llm
 
     llm["last_used_model"] = model_id
+    if base_url is not None:
+        llm["last_used_base_url"] = base_url
     _set_config_version(data)
 
     _atomic_write_text(config_file, _serialize_config_toml(data))
@@ -668,6 +671,8 @@ def set_last_used_model(model_id: str) -> Config:
     # hold in-memory-only overrides (e.g. headless forcing permissions).
     if (cached := _config_var.get()) is not None:
         cached.llm.last_used_model = model_id
+        if base_url is not None:
+            cached.llm.last_used_base_url = base_url
         return cached
     return reload_config()
 

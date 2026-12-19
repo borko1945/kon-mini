@@ -8,6 +8,7 @@ config_version = 7
 default_base_url = ""
 # Model used for new sessions when --model is not given (must be discovered).
 last_used_model = ""
+last_used_base_url = ""
 default_thinking_level = "low"
 # Abort a tool call if it stays idle for this long during a turn.
 # Helps prevent stalled tool executions from hanging the agent loop.
