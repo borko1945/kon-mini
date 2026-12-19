@@ -171,7 +171,7 @@ class Session:
 
     Usage:
         # Create new session with initial model/thinking level
-        session = Session.create("/path/to/project", model_id="gpt-4")
+        session = Session.create("/path/to/project", model_id="example-model")
 
         # Add messages
         session.append_message(user_message)
@@ -695,6 +695,17 @@ class Session:
         session._persisted_entries_count = len(entries)
 
         return session
+
+    @classmethod
+    def last_used_model(cls, cwd: str) -> tuple[str, str | None] | None:
+        """Model from the most recently modified session, if any."""
+        try:
+            files = list(cls.get_sessions_dir(cwd).glob("*.jsonl"))
+            if not files:
+                return None
+            return cls.load(max(files, key=lambda p: p.stat().st_mtime)).model
+        except Exception:
+            return None
 
     @classmethod
     def continue_recent(

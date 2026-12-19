@@ -30,11 +30,6 @@ def default_base_url() -> str | None:
     return os.environ.get("KON_BASE_URL") or None
 
 
-# The OpenAI SDK's built-in default; discovery falls back to it when no
-# base URL was configured anywhere, so the /model picker still works.
-SDK_DEFAULT_BASE_URL = "https://api.openai.com/v1"
-
-
 @dataclass
 class RuntimeInitResult:
     provider_error: str | None = None
@@ -66,7 +61,7 @@ class ConversationRuntime:
         self,
         *,
         cwd: str,
-        model: str,
+        model: str | None = None,
         api_key: str | None,
         base_url: str | None,
         thinking_level: str,
@@ -177,30 +172,44 @@ class ConversationRuntime:
         effective_base_url = (
             self.explicit_base_url or session_base_url or self._resolved_base_url()
         )
-        # Discover from the effective endpoint, falling back to the SDK
-        # default so the picker is populated even with no base URL set.
-        # The provider config keeps the raw (possibly None) base URL.
-        self._discovered = {
-            m.id: m
-            for m in discover_models(
-                base_url=effective_base_url or SDK_DEFAULT_BASE_URL,
-                api_key=self.api_key,
-                auth_mode=self.auth_mode,
-            )
-        }
-        provider_config = self._provider_config(
-            model=model,
-            base_url=effective_base_url,
-            thinking_level=thinking_level,
-            session_id=session.id if session else None,
+        # Models are autodiscovered from the effective endpoint only;
+        # with no endpoint configured there are no models to offer.
+        self._discovered = (
+            {
+                m.id: m
+                for m in discover_models(
+                    base_url=effective_base_url, api_key=self.api_key, auth_mode=self.auth_mode
+                )
+            }
+            if effective_base_url
+            else {}
         )
-
+        if model is None and not resume_session and not continue_recent:
+            # Prefer the last used model (most recent session), else the
+            # first discovered model.
+            last = Session.last_used_model(self.cwd)
+            if last and last[0] in self._discovered:
+                model, session_base_url = last
+                effective_base_url = (
+                    self.explicit_base_url or session_base_url or effective_base_url
+                )
+            elif self._discovered:
+                model = next(iter(self._discovered))
         provider: BaseProvider | None = None
         provider_error: str | None = None
-        try:
-            provider = create_provider(provider_config)
-        except ValueError as e:
-            provider_error = str(e)
+        if model is None:
+            provider_error = "No model available: no --model given and no models discovered"
+        else:
+            provider_config = self._provider_config(
+                model=model,
+                base_url=effective_base_url,
+                thinking_level=thinking_level,
+                session_id=session.id if session else None,
+            )
+            try:
+                provider = create_provider(provider_config)
+            except ValueError as e:
+                provider_error = str(e)
 
         if provider:
             valid_levels = provider.thinking_levels
@@ -217,7 +226,8 @@ class ConversationRuntime:
                 system_prompt=self.resolve_system_prompt(None, context=context),
                 tools=[t.name for t in self.tools],
             )
-            session.append_model_change(model, effective_base_url)
+            if model is not None:
+                session.append_model_change(model, effective_base_url)
 
         self.model = model
         self.thinking_level = thinking_level

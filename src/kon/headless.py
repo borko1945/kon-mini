@@ -75,7 +75,7 @@ async def run_headless(
     cfg.permissions.mode = "auto"
 
     try:
-        initial_model = model or config.llm.default_model
+        initial_model = model
         # The runtime applies config's default_base_url (then KON_BASE_URL)
         # for every model, including an explicitly passed --model.
         base = base_url or None

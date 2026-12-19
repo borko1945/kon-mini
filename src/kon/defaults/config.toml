@@ -2,8 +2,7 @@
 config_version = 7
 
 [llm]
-default_model = "gpt-4o-mini"
-# Optional API base URL override for the endpoint serving the default model
+# Optional API base URL override for the endpoint serving models
 # (e.g. a local/self-hosted OpenAI-compatible server).
 # Leave empty to use $KON_BASE_URL, or the OpenAI SDK default when that is unset.
 default_base_url = ""
@@ -72,7 +71,7 @@ collapse_thinking = true
 # Set to false to hide the shortcuts panel.
 show_welcome_shortcuts = true
 # Hide models from the /model picker by model ID.
-# Hidden models remain usable via config defaults or session resume.
+# Hidden models remain usable via session resume or an explicit --model.
 hidden_models = []
 
 [permissions]
@@ -92,5 +91,4 @@ volume = 0.5
 # export OPENAI_API_KEY="sk-your-api-key"
 #
 # Then set in [llm]:
-# default_model = "your-model-id"
 # default_base_url = "https://your-endpoint.example.com/v1"

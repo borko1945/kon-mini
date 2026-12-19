@@ -123,7 +123,7 @@ class Kon(
         super().__init__()
         self.theme = self._resolve_ansi_theme()
         self._cwd = cwd or os.getcwd()
-        initial_model = model or config.llm.default_model
+        initial_model = model
         self._api_key = api_key
         # The runtime applies config's default_base_url (then KON_BASE_URL)
         # for every model, including an explicitly passed --model.

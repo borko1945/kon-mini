@@ -13,7 +13,7 @@ DEFAULT_MAX_TOKENS = 16384
 
 @dataclass
 class Model:
-    id: str  # Model ID as reported by the endpoint (e.g., "gpt-4o-mini")
+    id: str  # Model ID as reported by the endpoint
     base_url: str  # API endpoint the model was discovered from
     max_tokens: int  # Max output tokens
     supports_images: bool  # Native vision support

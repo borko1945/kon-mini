@@ -348,7 +348,7 @@ class ChatLog(VerticalScroll):
             ("/quit", "Quit (or ctrl+c twice)"),
             ("/clear", "Clear conversation history"),
             ("/compact", "Compact current conversation now"),
-            ("/model", "Change model (/model gpt-4o)"),
+            ("/model", "Change model (/model <model-id>)"),
             ("/themes", "Change UI theme (/themes gruvbox-dark)"),
             ("/permissions", "Change permission mode (/permissions auto)"),
             ("/thinking", "Change thinking level (/thinking high)"),

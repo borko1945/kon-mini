@@ -62,7 +62,7 @@ class UIConfig(BaseModel):
     # Set to false to hide the shortcuts panel.
     show_welcome_shortcuts: bool = True
     # Model IDs hidden from the /model picker.
-    # Hidden models remain usable via config defaults or session resume.
+    # Hidden models remain usable via session resume or an explicit --model.
     hidden_models: list[str] = []
 
     @field_validator("theme")
@@ -94,7 +94,6 @@ class TLSConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    default_model: str
     default_base_url: str = ""
     default_thinking_level: str
     system_prompt: SystemPromptConfig
