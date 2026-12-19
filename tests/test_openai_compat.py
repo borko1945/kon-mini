@@ -238,3 +238,94 @@ def test_openai_completions_empty_key_uses_placeholder() -> None:
 )
 def test_is_local_base_url(base_url: str | None, expected: bool) -> None:
     assert is_local_base_url(base_url) is expected
+
+
+@pytest.mark.asyncio
+async def test_openai_completions_sends_prompt_cache_key_only_for_openai() -> None:
+    openai_provider = OpenAICompletionsProvider(
+        ProviderConfig(
+            api_key="test-key",
+            base_url="https://api.openai.com/v1",
+            model="gpt-5",
+            session_id="sess-123",
+        )
+    )
+    openai_chat = _dummy_client(openai_provider)
+    stream = await openai_provider._stream_impl(messages=[])
+    async for _ in stream:
+        pass
+    assert openai_chat.calls[0]["prompt_cache_key"] == "sess-123"
+
+    other_provider = OpenAICompletionsProvider(
+        ProviderConfig(
+            api_key="test-key",
+            base_url="https://api.example.com/v1",
+            model="some-model",
+            session_id="sess-123",
+        )
+    )
+    other_chat = _dummy_client(other_provider)
+    stream = await other_provider._stream_impl(messages=[])
+    async for _ in stream:
+        pass
+    assert "prompt_cache_key" not in other_chat.calls[0]
+
+
+@pytest.mark.asyncio
+async def test_openai_completions_does_not_double_count_cache_write_tokens() -> None:
+    from types import SimpleNamespace
+
+    provider = OpenAICompletionsProvider(
+        ProviderConfig(
+            api_key="test-key", base_url="https://api.example.com/v1", model="some-model"
+        )
+    )
+
+    chunk = SimpleNamespace(
+        id="chatcmpl-1",
+        choices=[],
+        usage=SimpleNamespace(
+            prompt_tokens=10_000,
+            completion_tokens=200,
+            prompt_tokens_details=SimpleNamespace(cached_tokens=2_000, cache_write_tokens=6_000),
+        ),
+    )
+
+    class _OneChunkAsyncIterator:
+        def __init__(self) -> None:
+            self._done = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._done:
+                raise StopAsyncIteration
+            self._done = True
+            return chunk
+
+    class _UsageChat:
+        async def create(self, **kwargs):
+            return _OneChunkAsyncIterator()
+
+    provider._client = cast(
+        Any,
+        type(
+            "DummyClient", (), {"chat": type("DummyChat", (), {"completions": _UsageChat()})()}
+        )(),
+    )
+
+    stream = await provider._stream_impl(messages=[])
+    async for _ in stream:
+        pass
+
+    assert stream.usage is not None
+    assert stream.usage.input_tokens == 2_000
+    assert stream.usage.cache_read_tokens == 2_000
+    assert stream.usage.cache_write_tokens == 6_000
+    assert (
+        stream.usage.input_tokens
+        + stream.usage.cache_read_tokens
+        + stream.usage.cache_write_tokens
+        == 10_000
+    )

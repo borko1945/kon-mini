@@ -170,7 +170,8 @@ class OpenAICompletionsProvider(BaseProvider):
 
         if compat.supports_store:
             create_kwargs["store"] = False
-
+            if self.config.session_id:
+                create_kwargs["prompt_cache_key"] = self.config.session_id
         if temp is not None:
             create_kwargs["temperature"] = temp
 
@@ -223,14 +224,14 @@ class OpenAICompletionsProvider(BaseProvider):
                 if chunk.usage:
                     prompt_details = getattr(chunk.usage, "prompt_tokens_details", None)
                     cached = getattr(prompt_details, "cached_tokens", 0) or 0
+                    details_cache_write = getattr(
+                        prompt_details, "cache_write_tokens", 0
+                    ) or getattr(prompt_details, "cache_creation_tokens", 0)
                     cache_write = (
-                        getattr(prompt_details, "cache_write_tokens", 0)
-                        or getattr(prompt_details, "cache_creation_tokens", 0)
-                        or getattr(chunk.usage, "cache_write_tokens", 0)
-                        or 0
+                        details_cache_write or getattr(chunk.usage, "cache_write_tokens", 0) or 0
                     )
                     prompt_tokens = chunk.usage.prompt_tokens or 0
-                    non_cached_input = max(prompt_tokens - cached, 0)
+                    non_cached_input = max(prompt_tokens - cached - details_cache_write, 0)
                     llm_stream._usage = Usage(
                         input_tokens=non_cached_input,
                         output_tokens=chunk.usage.completion_tokens or 0,
