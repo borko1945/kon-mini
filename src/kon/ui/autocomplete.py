@@ -426,6 +426,7 @@ DEFAULT_COMMANDS = [
     SlashCommand("quit", "quit the application", "ctrl+c,c"),
     SlashCommand("clear", "clear conversation history"),
     SlashCommand("model", "change model"),
+    SlashCommand("thinking", "change thinking level"),
     SlashCommand("settings", "themes, permissions, thinking, notifications"),
     SlashCommand("new", "start new conversation"),
     SlashCommand("handoff", "start focused handoff in new session", submit_on_select=False),

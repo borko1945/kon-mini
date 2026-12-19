@@ -290,7 +290,7 @@ def test_default_slash_commands_include_settings_copy_compact_and_handoff():
     assert "handoff" in names
     assert "themes" not in names
     assert "permissions" not in names
-    assert "thinking" not in names
+    assert "thinking" in names
     assert "notifications" not in names
 
 
