@@ -131,8 +131,11 @@ class ConversationRuntime:
                     session_ref = ModelRef(provider=model_info[0], model=model_info[1])
                 thinking_level = session.thinking_level
 
-        model, registry = select_initial(self.cwd, session_ref)
+        model, registry, persisted_thinking = select_initial(self.cwd, session_ref)
         self._registry = registry
+        # A resumed/continued session keeps its own thinking level.
+        if persisted_thinking and not (session and session.entries):
+            thinking_level = persisted_thinking
         warnings = failed_warnings(registry)
 
         provider: BaseProvider | None = None
@@ -158,6 +161,8 @@ class ConversationRuntime:
             if thinking_level not in valid_levels:
                 thinking_level = valid_levels[0] if valid_levels else "high"
                 provider.set_thinking_level(thinking_level)
+        if session and session.thinking_level != thinking_level:
+            session.set_thinking_level(thinking_level)
 
         if not continue_recent and not resume_session:
             session = Session.create(
@@ -186,9 +191,14 @@ class ConversationRuntime:
         self._sync_provider_session_id()
         # Persist even when provider creation failed, so the next
         # session (e.g. in a new directory) still starts on this model.
-        persist_last_used(model)
+        self._persist_last_used(model)
 
         return RuntimeInitResult(provider_error=provider_error, warnings=warnings)
+
+    def _persist_last_used(self, model: Model | None = None) -> None:
+        if model is None and self._registry and (ref := ModelRef.parse(self.model)):
+            model = self._registry.resolve(ref)
+        persist_last_used(model, self.thinking_level)
 
     def _sync_provider_session_id(self) -> None:
         if self.provider and self.session:
@@ -252,7 +262,7 @@ class ConversationRuntime:
             self.session.set_model(model.id, model.provider, provider_config.base_url)
         if self.agent and self.provider:
             self.agent.provider = self.provider
-        persist_last_used(model)
+        self._persist_last_used(model)
 
     def set_thinking_level(self, level: str) -> None:
         if self.provider is None:
@@ -261,6 +271,7 @@ class ConversationRuntime:
         self.thinking_level = level
         if self.session:
             self.session.set_thinking_level(level)
+        self._persist_last_used()
 
     def load_session(self, session_path: str | Path) -> Session:
         session = Session.load(session_path)

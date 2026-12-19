@@ -104,7 +104,12 @@ def discover_all() -> Registry:
     return Registry(providers=providers, models=models, failed=failed)
 
 
-def select_initial(cwd: str, session_ref: ModelRef | None) -> tuple[Model | None, Registry]:
+def select_initial(
+    cwd: str, session_ref: ModelRef | None
+) -> tuple[Model | None, Registry, str | None]:
+    """Pick the initial model and, when it is the stored last-used model,
+    its persisted thinking level (None otherwise, e.g. for resumed
+    sessions or fallbacks)."""
     registry = discover_all()
     cfg = kon_config.llm
     # A last-used provider that no longer exists in config clears the
@@ -112,24 +117,24 @@ def select_initial(cwd: str, session_ref: ModelRef | None) -> tuple[Model | None
     if cfg.last_used_provider and registry.provider(cfg.last_used_provider) is None:
         clear_last_used_model()
     if session_ref and (model := registry.resolve(session_ref)) is not None:
-        return model, registry
+        return model, registry, None
     if (
         cfg.last_used_provider
         and cfg.last_used_model
         and (model := registry.resolve(ModelRef(cfg.last_used_provider, cfg.last_used_model)))
         is not None
     ):
-        return model, registry
+        return model, registry, cfg.last_used_thinking_level or None
     last = Session.last_used_model(cwd)
     if last and last[0] and (model := registry.lookup(ModelRef(last[0], last[1]))) is not None:
-        return model, registry
-    return (registry.models[0] if registry.models else None), registry
+        return model, registry, None
+    return (registry.models[0] if registry.models else None), registry, None
 
 
-def persist_last_used(model: Model | None) -> None:
+def persist_last_used(model: Model | None, thinking_level: str | None = None) -> None:
     if model and model.provider:
         with contextlib.suppress(Exception):
-            set_last_used_model(model.id, model.provider)
+            set_last_used_model(model.id, model.provider, thinking_level=thinking_level)
 
 
 def failed_warnings(registry: Registry) -> list[str]:
