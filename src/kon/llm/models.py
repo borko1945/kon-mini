@@ -9,6 +9,7 @@ from, and whatever capabilities the endpoint reported.
 from dataclasses import dataclass
 
 DEFAULT_MAX_TOKENS = 16384
+DEFAULT_CONTEXT_WINDOW = 128_000  # Fallback when the provider reports no context size
 
 
 @dataclass
@@ -18,5 +19,5 @@ class Model:
     max_tokens: int  # Max output tokens
     supports_images: bool  # Native vision support
     supports_thinking: bool  # Reasoning/thinking support
-    context_window: int | None = None  # Max context (None = use config default)
+    context_window: int = DEFAULT_CONTEXT_WINDOW  # Max context (discovered, or fallback)
     vision_model: str | None = None  # Fallback vision model if no native support

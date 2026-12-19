@@ -6,7 +6,7 @@ import httpx
 from kon import config as kon_config
 
 from .base import AuthMode, resolve_api_key
-from .models import DEFAULT_MAX_TOKENS, Model
+from .models import DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, Model
 
 # A trailing segment that already pins the API version, e.g. "v1", "v4",
 # "v1.2", "v1beta" -- the listing lives directly under it.
@@ -32,7 +32,18 @@ def _models_urls(base_url: str) -> list[str]:
 
 
 def _int(value: Any) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -41,6 +52,39 @@ def _dict(value: Any) -> dict[str, Any]:
 
 def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
+
+
+_CONTEXT_KEYS = (
+    "context_window",
+    "context_length",
+    "max_context_length",
+    "max_model_len",
+    "context_size",
+    "max_context",
+    "n_ctx",
+    "ctx_size",
+)
+_CONTEXT_SOURCES = (
+    "meta",
+    "architecture",
+    "capabilities",
+    "limits",
+    "metadata",
+    "parameters",
+    "model_info",
+    "info",
+)
+
+
+def _context_window(entry: dict[str, Any]) -> int | None:
+    # OpenAI-compatible servers report context size under many names
+    # (vLLM: max_model_len, Ollama/LM Studio: context_length, some
+    # servers: nested meta/parameters), so probe all of them.
+    for source in (entry, *(_dict(entry.get(name)) for name in _CONTEXT_SOURCES)):
+        for key in _CONTEXT_KEYS:
+            if (value := _int(source.get(key))) is not None:
+                return value
+    return None
 
 
 def _supports_images(entry: dict[str, Any]) -> bool:
@@ -57,18 +101,36 @@ def _supports_images(entry: dict[str, Any]) -> bool:
 
 
 def _has_levels(value: Any) -> bool:
-    return isinstance(value, dict) and bool(
+    # Accept level lists, a bare supported flag, or llama-swap style
+    # per-level dicts such as {"low": {"supported": True}, "max": {"supported": False}}.
+    if not isinstance(value, dict):
+        return False
+    if value.get("supported") is True:
+        return True
+    if (
         _list(value.get("supported_levels"))
         or _list(value.get("supported_efforts"))
         or _list(value.get("levels"))
-    )
+    ):
+        return True
+    return any(_dict(v).get("supported") is True for v in value.values() if isinstance(v, dict))
 
 
 def _supports_thinking(entry: dict[str, Any]) -> bool:
+    capabilities = _dict(entry.get("capabilities"))
     if _has_levels(entry.get("effort")) or _has_levels(entry.get("reasoning")):
         return True
-    thinking = _dict(entry.get("capabilities")).get("thinking")
-    return thinking is True or _has_levels(thinking) or _dict(thinking).get("supported") is True
+    if _has_levels(capabilities.get("effort")) or _has_levels(capabilities.get("reasoning")):
+        return True
+    if any(
+        isinstance(opt, dict)
+        and opt.get("type") in ("effort", "reasoning_effort")
+        and _list(opt.get("values"))
+        for opt in _list(entry.get("reasoning_options"))
+    ):
+        return True
+    thinking = capabilities.get("thinking")
+    return thinking is True or _has_levels(thinking)
 
 
 def _is_non_text(entry: dict[str, Any]) -> bool:
@@ -96,18 +158,7 @@ def parse_models_payload(payload: dict[str, Any], *, base_url: str) -> list[Mode
         ):
             continue
         seen.add(model_id)
-        context_window = next(
-            (
-                value
-                for value in (
-                    _int(entry.get("context_window")),
-                    _int(entry.get("context_length")),
-                    _int(_dict(entry.get("meta")).get("n_ctx")),
-                )
-                if value is not None
-            ),
-            None,
-        )
+        context_window = _context_window(entry) or DEFAULT_CONTEXT_WINDOW
         reported_max = _int(entry.get("max_output_tokens"))
         models.append(
             Model(

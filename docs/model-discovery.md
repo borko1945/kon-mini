@@ -30,8 +30,8 @@ thinking metadata instead of the `DEFAULT_MAX_TOKENS` (16384) fallback.
 3. **Lookups consult the registry** — `_provider_config`,
    `switch_model` (reuse path), and `prepare_for_run` use discovered
    `max_tokens`/`context_window` when present. There is no catalog
-   fallback; undiscovered models get `DEFAULT_MAX_TOKENS` and no
-   context window.
+   fallback; undiscovered models get `DEFAULT_MAX_TOKENS` and
+   `DEFAULT_CONTEXT_WINDOW` (128k).
 4. **One provider** — `OpenAICompletionsProvider` (Chat Completions)
    only. The endpoint is identified by `base_url` + `model`, the key
    by `OPENAI_API_KEY` / `--api-key`, and auth behaviour by the single
@@ -68,7 +68,7 @@ URL only.
 | `id` | payload `id` |
 | `base_url` | caller-supplied (never parsed) |
 | `max_tokens` | `max_output_tokens` → `DEFAULT_MAX_TOKENS` |
-| `context_window` | `context_window` → `context_length` → `meta.n_ctx` → `None` |
+| `context_window` | top-level or nested (`meta`/`architecture`/`capabilities`/`limits`/`metadata`/`parameters`) `context_window` / `context_length` / `max_context_length` / `max_model_len` / `context_size` / `max_context` / `n_ctx` / `ctx_size` → `DEFAULT_CONTEXT_WINDOW` (128k) |
 | `supports_images` | top-level `input_modalities` (list) → `architecture.input_modalities` (list) → `capabilities.vision` → `False` |
 | `supports_thinking` | `effort` / `reasoning` level lists (`supported_levels` / `supported_efforts` / `levels`) → `capabilities.thinking` (`True`, level list, or `{supported: true}`) → `False` |
 
